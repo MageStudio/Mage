@@ -27,7 +27,11 @@ jest.mock("../../audio/Audio", () => ({
 }));
 jest.mock("../../core/input/Input", () => ({
     __esModule: true,
-    default: { setPaused: jest.fn(), dispatchMissedReleases: jest.fn() },
+    default: {
+        setPaused: jest.fn(),
+        dispatchMissedReleases: jest.fn(),
+        isEnabled: jest.fn(() => false),
+    },
 }));
 jest.mock("../../core/universe", () => ({
     __esModule: true,

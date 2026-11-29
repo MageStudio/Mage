@@ -169,7 +169,14 @@ export class GameRunner {
 
                 try {
                     requestLoadingScreen();
+                    // Level.dispose() disables Input and drops its devices; put them
+                    // back before the new level's scripts run.
+                    const inputWasEnabled = Input.isEnabled();
+                    const inputOptions = Input.enableOptions;
                     this.disposeCurrentLevel();
+                    if (inputWasEnabled) {
+                        Input.enable(inputOptions);
+                    }
                     this.start(this.currentPath, this.currentOptions)
                         .then(level => {
                             removeLoadingScreen();

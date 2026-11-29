@@ -101,6 +101,7 @@ export class Input extends Pausable() {
 
     enable(options = DEFAULT_ENABLE_OPTIONS) {
         if (!this.enabled) {
+            this.enableOptions = options;
             // disable* drops the devices; build fresh ones so a later enable works.
             this.keyboard = this.keyboard || new Keyboard();
             this.mouse = this.mouse || new Mouse();
