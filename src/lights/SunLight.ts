@@ -1,3 +1,4 @@
+import type { Color } from "three";
 import Light from "./light";
 import type { LightOptions, LightHelpersOptions } from "./light";
 import Config from "../core/config";
@@ -33,7 +34,7 @@ export interface SunLightOptions extends LightOptions {
 
 export interface SetSunLightOptions {
     light?: THREEDirectionalLight;
-    color?: any;
+    color?: Color | string | number;
     intensity?: number;
 }
 

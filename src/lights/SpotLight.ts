@@ -1,3 +1,4 @@
+import type { Color } from "three";
 import Light from "./light";
 import type { LightOptions, LightHelpersOptions } from "./light";
 import Config from "../core/config";
@@ -34,7 +35,7 @@ export interface SpotLightOptions extends LightOptions {
 
 export interface SetSpotLightOptions {
     light?: THREESpotLight;
-    color?: any;
+    color?: Color | string | number;
     intensity?: number;
     distance?: number;
     angle?: number;

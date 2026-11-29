@@ -12,7 +12,15 @@ import Physics from "../physics";
 import { PHYSICS_EVENTS } from "../physics/messages";
 import Controls from "../controls/Controls";
 import { ENTITY_TYPES } from "../entities/constants";
-import type { Object3D, Texture, Color, ShadowMapType, ToneMapping, TextureEncoding } from "three";
+import type {
+    Camera as THREECamera,
+    Object3D,
+    Texture,
+    Color,
+    ShadowMapType,
+    ToneMapping,
+    TextureEncoding,
+} from "three";
 import type Entity from "../entities/Entity";
 import type Camera from "../entities/camera";
 
@@ -294,7 +302,7 @@ export class Scene {
         return this.camera;
     }
 
-    getCameraBody(): any {
+    getCameraBody(): THREECamera {
         return this.camera.getBody();
     }
 

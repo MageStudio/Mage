@@ -1,4 +1,5 @@
 import type Entity from "../entities/Entity";
+import type { Object3D } from "three";
 
 export type UniverseCallback<T = unknown> = (element: Entity, uuid: string) => T;
 
@@ -37,7 +38,7 @@ export class Universe {
         return this.reality[uuid];
     }
 
-    find(element: any): Entity | undefined {
+    find(element: Object3D | null | undefined): Entity | undefined {
         if (!element) return;
 
         // Traverse up the THREE.js parent chain to find the closest Mage entity.

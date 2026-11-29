@@ -1,3 +1,4 @@
+import type { Color } from "three";
 import Light from "./light";
 import type { LightOptions, LightHelpersOptions } from "./light";
 import Scene from "../core/Scene";
@@ -30,7 +31,7 @@ export interface PointLightOptions extends LightOptions {
 
 export interface SetPointLightOptions {
     light?: THREEPointLight;
-    color?: any;
+    color?: Color | string | number;
     intensity?: number;
     distance?: number;
     decay?: number;
