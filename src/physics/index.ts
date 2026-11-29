@@ -30,7 +30,54 @@ export const PHYSICS_STATES = {
     TERMINATED: "TERMINATED",
 };
 
+export type PhysicsElement = any;
+
+export interface Vec3Like {
+    x: number;
+    y: number;
+    z: number;
+}
+
+export interface QuaternionLike extends Vec3Like {
+    w: number;
+}
+
+export interface PhysicsMessage {
+    event: string;
+    [key: string]: any;
+}
+
+export interface PhysicsAddOptions {
+    colliderType?: string;
+    colliderWidth?: number;
+    colliderHeight?: number;
+    colliderLength?: number;
+    colliderRadius?: number;
+    [key: string]: any;
+}
+
+export interface PhysicsShape {
+    childUuid: string;
+    colliderType: string;
+    localPosition: Vec3Like;
+    localQuaternion: QuaternionLike;
+    radius?: number;
+    width?: number;
+    height?: number;
+    length?: number;
+    points?: any;
+    [key: string]: any;
+}
+
 export class Physics extends EventDispatcher {
+    declare elements: string[];
+    declare isWorkerReady: boolean;
+    declare state: string;
+    declare pendingRefreshRoots: Map<any, any>;
+    declare refreshTimer: ReturnType<typeof setTimeout> | null;
+    declare worker: Worker;
+    declare workerReady: boolean;
+
     constructor() {
         super();
         this.elements = [];
@@ -41,25 +88,25 @@ export class Physics extends EventDispatcher {
         this.refreshTimer = null;
     }
 
-    createWorker() {
+    createWorker(): void {
         this.worker = new PhysicsWorker();
         this.workerReady = false;
         this.state = PHYSICS_STATES.READY;
         this.worker.onmessage = this.handleWorkerMessages;
     }
 
-    isTerminating() {
+    isTerminating(): boolean {
         return this.state === PHYSICS_STATES.TERMINATING;
     }
-    isTerminated() {
+    isTerminated(): boolean {
         return this.state === PHYSICS_STATES.TERMINATED;
     }
-    isReady() {
+    isReady(): boolean {
         return this.state === PHYSICS_STATES.READY;
     }
 
-    waitForState(state) {
-        return new Promise(resolve => {
+    waitForState(state: string): Promise<void> {
+        return new Promise<void>(resolve => {
             const isStateReached = () => this.state === state;
             const check = () => {
                 setTimeout(() => {
@@ -75,19 +122,19 @@ export class Physics extends EventDispatcher {
         });
     }
 
-    pause() {
+    pause(): void {
         if (Config.physics().enabled && this.worker) {
             this.worker.postMessage({ event: PHYSICS_EVENTS.PAUSE });
         }
     }
 
-    resume() {
+    resume(): void {
         if (Config.physics().enabled && this.worker) {
             this.worker.postMessage({ event: PHYSICS_EVENTS.RESUME });
         }
     }
 
-    dispose() {
+    dispose(): void {
         if (this.refreshTimer !== null) {
             clearTimeout(this.refreshTimer);
             this.refreshTimer = null;
@@ -105,13 +152,13 @@ export class Physics extends EventDispatcher {
         }
     }
 
-    hasElement(element) {
+    hasElement(element: PhysicsElement): boolean {
         const uuid = element.uuid();
 
         return this.elements.includes(uuid);
     }
 
-    storeElement(element, _options) {
+    storeElement(element: PhysicsElement, _options?: any): void {
         if (!this.hasElement(element)) {
             const uuid = element.uuid();
             this.elements.push(uuid);
@@ -120,7 +167,7 @@ export class Physics extends EventDispatcher {
         }
     }
 
-    removeElement(element) {
+    removeElement(element: PhysicsElement): void {
         if (this.hasElement(element)) {
             const uuid = element.uuid();
             this.elements.splice(this.elements.indexOf(uuid), 1);
@@ -129,7 +176,7 @@ export class Physics extends EventDispatcher {
         }
     }
 
-    init() {
+    init(): Promise<void> {
         if (Config.physics().enabled) {
             this.createWorker();
 
@@ -147,7 +194,7 @@ export class Physics extends EventDispatcher {
                 host,
             });
 
-            return new Promise(resolve => {
+            return new Promise<void>(resolve => {
                 const isWorkerReady = () => this.workerReady;
                 const check = () => {
                     setTimeout(() => {
@@ -166,7 +213,7 @@ export class Physics extends EventDispatcher {
         return Promise.resolve();
     }
 
-    handleWorkerMessages = ({ data }) => {
+    handleWorkerMessages = ({ data }: { data: PhysicsMessage }) => {
         switch (data.event) {
             case PHYSICS_EVENTS.READY:
                 this.workerReady = true;
@@ -188,7 +235,7 @@ export class Physics extends EventDispatcher {
         }
     };
 
-    handlePhysicsUpdate = ({ dt }) => {
+    handlePhysicsUpdate = ({ dt }: PhysicsMessage) => {
         this.dispatchEvent({
             type: PHYSICS_EVENTS.UPDATE,
             dt,
@@ -200,8 +247,8 @@ export class Physics extends EventDispatcher {
         this.state = PHYSICS_STATES.READY;
     };
 
-    handleBodyUpdate = ({ uuid, ...data }) => {
-        const element = Universe.getByUUID(uuid);
+    handleBodyUpdate = ({ uuid, ...data }: PhysicsMessage) => {
+        const element: any = Universe.getByUUID(uuid);
 
         if (element) {
             if (element.getPhysicsOptions("applyPhysicsUpdate")) {
@@ -215,7 +262,7 @@ export class Physics extends EventDispatcher {
         }
     };
 
-    handleDispatchEvent = ({ uuid, eventData, eventName }) => {
+    handleDispatchEvent = ({ uuid, eventData, eventName }: PhysicsMessage) => {
         const element = Universe.getByUUID(uuid);
         if (element) {
             element.dispatchEvent({
@@ -225,7 +272,7 @@ export class Physics extends EventDispatcher {
         }
     };
 
-    disposeElement(element) {
+    disposeElement(element: PhysicsElement): void {
         if (Config.physics().enabled && this.hasElement(element)) {
             const uuid = element.uuid();
 
@@ -237,7 +284,7 @@ export class Physics extends EventDispatcher {
         }
     }
 
-    add(element, options = {}) {
+    add(element: PhysicsElement, options: PhysicsAddOptions = {}): void {
         if (Config.physics().enabled) {
             if (options.colliderType === COLLIDER_TYPES.NONE) {
                 // NONE only makes sense as the shapeless frame of a compound —
@@ -265,7 +312,7 @@ export class Physics extends EventDispatcher {
             } = options;
 
             const uuid = element.uuid();
-            const description = {
+            const description: Record<string, any> = {
                 ...mapColliderTypeToDescription(colliderType)(element),
                 ...rest,
             };
@@ -288,8 +335,8 @@ export class Physics extends EventDispatcher {
     // Collect every physics-enabled descendant of `root` (its rigidly-attached
     // children), descending through non-physics elements too. These become child
     // shapes of the root's compound body.
-    collectPhysicsSubtree(root) {
-        const collected = [];
+    collectPhysicsSubtree(root: PhysicsElement): PhysicsElement[] {
+        const collected: PhysicsElement[] = [];
         const walk = element => {
             (element.children || []).forEach(child => {
                 if (child.isPhysicsEnabled && child.isPhysicsEnabled()) {
@@ -309,7 +356,12 @@ export class Physics extends EventDispatcher {
      * per stored hull — that is what gives a concave model a collider with real
      * gaps rather than a single shape filling them in.
      */
-    buildCompoundShapes(element, rootWorldPos, invRootQuat, siblingBodies) {
+    buildCompoundShapes(
+        element: PhysicsElement,
+        rootWorldPos: Vector3,
+        invRootQuat: Quaternion,
+        siblingBodies: any[],
+    ): PhysicsShape[] {
         const hulls = element.getCollisionHulls && element.getCollisionHulls();
 
         if (hulls) {
@@ -329,7 +381,12 @@ export class Physics extends EventDispatcher {
      * element's world scale is baked into the points, since a compound leaf has
      * no scale of its own.
      */
-    buildStoredHullShapes(element, hulls, rootWorldPos, invRootQuat) {
+    buildStoredHullShapes(
+        element: PhysicsElement,
+        hulls: any[],
+        rootWorldPos: Vector3,
+        invRootQuat: Quaternion,
+    ): PhysicsShape[] {
         const body = element.getBody();
         body.updateWorldMatrix(true, true);
 
@@ -392,7 +449,12 @@ export class Physics extends EventDispatcher {
     // collider type, size, and parent-relative position/rotation. `siblingBodies`
     // are the bodies of the OTHER colliders in the compound (each becomes its own
     // shape), so this element's geometry is measured without swallowing them.
-    buildCompoundShape(element, rootWorldPos, invRootQuat, siblingBodies) {
+    buildCompoundShape(
+        element: PhysicsElement,
+        rootWorldPos: Vector3,
+        invRootQuat: Quaternion,
+        siblingBodies: any[],
+    ): PhysicsShape {
         const options = element.getPhysicsOptions() || {};
         const colliderType = options.colliderType || COLLIDER_TYPES.BOX;
 
@@ -411,7 +473,7 @@ export class Physics extends EventDispatcher {
         // geometry can be offset from its element origin), in the root's frame.
         const localPos = worldCenter.clone().sub(rootWorldPos).applyQuaternion(invRootQuat);
 
-        const shape = {
+        const shape: PhysicsShape = {
             childUuid: element.uuid(),
             colliderType,
             localPosition: { x: localPos.x, y: localPos.y, z: localPos.z },
@@ -458,7 +520,11 @@ export class Physics extends EventDispatcher {
     //    element (e.g. an upright wall) reports its real extents instead of an
     //    inflated axis-aligned bound that localQuaternion would then rotate again.
     // Falls back to the body origin / a unit box when there is no own geometry.
-    measureCollider(body, worldQuat, excluded) {
+    measureCollider(
+        body: any,
+        worldQuat: Quaternion,
+        excluded: Set<any>,
+    ): { worldCenter: Vector3; size: { width: number; height: number; length: number } } {
         body.updateWorldMatrix(true, true);
         const unrotate = new Matrix4().makeRotationFromQuaternion(worldQuat.clone().invert());
         const worldBox = new Box3(); // for the center (axis-aligned, world)
@@ -505,7 +571,7 @@ export class Physics extends EventDispatcher {
     // physics-enabled descendants it takes the normal single-body path; otherwise
     // root + welded children become one btCompoundShape body so rotating the root
     // (e.g. a kinematic platform) carries every child collider with it.
-    realizeSubtree(root) {
+    realizeSubtree(root: PhysicsElement): void {
         if (!Config.physics().enabled) return;
         if (this.hasElement(root)) return;
 
@@ -607,7 +673,7 @@ export class Physics extends EventDispatcher {
     // Walk from `element` up its parent chain (inclusive) and return the topmost
     // physics-enabled ancestor — the root whose compound body owns element's
     // collider — or null if element is under no physics umbrella.
-    topmostPhysicsRoot(element) {
+    topmostPhysicsRoot(element: PhysicsElement): PhysicsElement | null {
         let root = null;
         let current = element;
         while (current) {
@@ -620,8 +686,8 @@ export class Physics extends EventDispatcher {
     // Physics roots (topmost-physics nodes) located within `element`'s subtree
     // (inclusive) — used when a moved subtree ends up under no physics parent and
     // each such node must become its own body again.
-    collectRootsInSubtree(element) {
-        const roots = [];
+    collectRootsInSubtree(element: PhysicsElement): PhysicsElement[] {
+        const roots: PhysicsElement[] = [];
         const visit = el => {
             if (
                 el.isPhysicsEnabled &&
@@ -639,8 +705,8 @@ export class Physics extends EventDispatcher {
     // Already-realized bodies whose element sits inside `element`'s subtree
     // (inclusive) — independent roots that travel with a moved subtree and whose
     // bodies are therefore stale after the move.
-    realizedRootsInSubtree(element) {
-        const found = [];
+    realizedRootsInSubtree(element: PhysicsElement): PhysicsElement[] {
+        const found: PhysicsElement[] = [];
         const visit = el => {
             if (el.uuid && this.elements.includes(el.uuid())) found.push(el);
             (el.children || []).forEach(visit);
@@ -651,7 +717,7 @@ export class Physics extends EventDispatcher {
 
     // Tear down a realized body by uuid (its compound or single body) without
     // needing the element instance — used when reconciling reparents.
-    disposeByUuid(uuid) {
+    disposeByUuid(uuid: string): void {
         if (!this.worker || !this.elements.includes(uuid)) return;
         this.elements.splice(this.elements.indexOf(uuid), 1);
         this.worker.postMessage({ event: PHYSICS_EVENTS.ELEMENT.DISPOSE, uuid });
@@ -668,7 +734,7 @@ export class Physics extends EventDispatcher {
     // callers to fail loudly on — this is a broadcast hook from the transform
     // setters, so those simply fall through. Note a dynamic (mass > 0) body
     // loses its velocities on rebuild, as with rebuildAfterReparent.
-    refreshOwningBody(element) {
+    refreshOwningBody(element: PhysicsElement): void {
         if (!Config.physics().enabled || !this.worker) return;
 
         const root = this.topmostPhysicsRoot(element);
@@ -696,7 +762,7 @@ export class Physics extends EventDispatcher {
     // descendant, which travels with it. Scale changes still go through
     // refreshOwningBody: leaf sizes are baked. A rebuild already pending for the
     // root picks the change up itself.
-    updateCompoundMember(element) {
+    updateCompoundMember(element: PhysicsElement): void {
         if (!Config.physics().enabled || !this.worker) return;
 
         const root = this.topmostPhysicsRoot(element);
@@ -752,7 +818,7 @@ export class Physics extends EventDispatcher {
     // root is rebuilt through the same world-space path as import — so a
     // runtime-enabled collider aligns with its geometry regardless of scale,
     // rotation, offset, or nesting, exactly like an imported one.
-    realizeElement(element) {
+    realizeElement(element: PhysicsElement): void {
         if (!Config.physics().enabled || !this.worker) return;
 
         const root = this.topmostPhysicsRoot(element) || element;
@@ -771,13 +837,13 @@ export class Physics extends EventDispatcher {
     // sides of the move and rebuild the affected roots from the current hierarchy.
     // No-op until physics is realized (e.g. during import), so import-time
     // parenting is unaffected.
-    rebuildAfterReparent(element, oldParent) {
+    rebuildAfterReparent(element: PhysicsElement, oldParent: PhysicsElement): void {
         if (!Config.physics().enabled || !this.worker) return;
         // Nothing realized yet (e.g. mid-import, before realizePhysics runs) —
         // the final hierarchy will be realized in one pass, so stay out of it.
         if (this.elements.length === 0) return;
 
-        const disposeUuids = new Set();
+        const disposeUuids = new Set<string>();
         const realizeRoots = new Map();
         const wantRealize = el => {
             if (el && el.isPhysicsEnabled && el.isPhysicsEnabled()) {
@@ -810,7 +876,7 @@ export class Physics extends EventDispatcher {
         realizeRoots.forEach(el => this.realizeSubtree(el));
     }
 
-    addVehicle(element, options) {
+    addVehicle(element: PhysicsElement, options?: Record<string, any>): void {
         if (Config.physics().enabled) {
             const uuid = element.uuid();
             const description = getBoxDescriptionForElement(element);
@@ -826,12 +892,12 @@ export class Physics extends EventDispatcher {
         }
     }
 
-    addModel(model, options) {
+    addModel(model: PhysicsElement, options?: Record<string, any>): void {
         if (Config.physics().enabled) {
             const uuid = model.uuid();
-            const vertices = [];
-            const matrices = [];
-            const indexes = [];
+            const vertices: any[] = [];
+            const matrices: any[] = [];
+            const indexes: any[] = [];
 
             iterateGeometries(model.getBody(), {}, (vertexArray, matrixArray, indexArray) => {
                 vertices.push(vertexArray);
@@ -854,7 +920,7 @@ export class Physics extends EventDispatcher {
         }
     }
 
-    setLinearVelocity = (element, velocity) => {
+    setLinearVelocity = (element: PhysicsElement, velocity: Vec3Like) => {
         if (Config.physics().enabled) {
             const uuid = element.uuid();
 
@@ -866,11 +932,11 @@ export class Physics extends EventDispatcher {
         }
     };
 
-    setPosition = (element, position) => {
+    setPosition = (element: PhysicsElement, position: Vec3Like) => {
         this.setElementPosition(element, position);
     };
 
-    setElementPosition = (element, position) => {
+    setElementPosition = (element: PhysicsElement, position: Vec3Like) => {
         if (Config.physics().enabled) {
             const uuid = element.uuid();
 
@@ -882,7 +948,7 @@ export class Physics extends EventDispatcher {
         }
     };
 
-    setElementQuaternion = (element, quaternion) => {
+    setElementQuaternion = (element: PhysicsElement, quaternion: QuaternionLike) => {
         if (Config.physics().enabled) {
             const uuid = element.uuid();
 
@@ -894,7 +960,7 @@ export class Physics extends EventDispatcher {
         }
     };
 
-    resetElement = (element, position, quaternion) => {
+    resetElement = (element: PhysicsElement, position: Vec3Like, quaternion: QuaternionLike) => {
         if (Config.physics().enabled) {
             const uuid = element.uuid();
 
@@ -907,7 +973,7 @@ export class Physics extends EventDispatcher {
         }
     };
 
-    setVehiclePosition = (vehicle, { x, y, z }) => {
+    setVehiclePosition = (vehicle: PhysicsElement, { x, y, z }: Vec3Like) => {
         if (Config.physics().enabled) {
             const uuid = vehicle.uuid();
 
@@ -919,7 +985,7 @@ export class Physics extends EventDispatcher {
         }
     };
 
-    setVehicleQuaternion = (vehicle, { x, y, z, w }) => {
+    setVehicleQuaternion = (vehicle: PhysicsElement, { x, y, z, w }: QuaternionLike) => {
         if (Config.physics().enabled) {
             const uuid = vehicle.uuid();
 
@@ -931,7 +997,7 @@ export class Physics extends EventDispatcher {
         }
     };
 
-    resetVehicle = (vehicle, position, quaternion) => {
+    resetVehicle = (vehicle: PhysicsElement, position: Vec3Like, quaternion: QuaternionLike) => {
         if (Config.physics().enabled) {
             const uuid = vehicle.uuid();
 
@@ -953,7 +1019,7 @@ export class Physics extends EventDispatcher {
         }
     };
 
-    applyImpulse = (element, impulse) => {
+    applyImpulse = (element: PhysicsElement, impulse: Vec3Like) => {
         if (Config.physics().enabled) {
             const uuid = element.uuid();
 
@@ -965,7 +1031,7 @@ export class Physics extends EventDispatcher {
         }
     };
 
-    updateBodyState(element, state) {
+    updateBodyState(element: PhysicsElement, state: any): void {
         if (Config.physics().enabled) {
             const uuid = element.uuid();
 
@@ -977,7 +1043,7 @@ export class Physics extends EventDispatcher {
         }
     }
 
-    explosion = (element, strength, radius) => {
+    explosion = (element: PhysicsElement, strength: number, radius: number) => {
         if (Config.physics().enabled) {
             const uuid = element.uuid();
 

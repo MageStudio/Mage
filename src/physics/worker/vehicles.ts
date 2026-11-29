@@ -87,7 +87,7 @@ export const addVehicle = data => {
     const wheelAxleCS = new Ammo.btVector3(-1, 0, 0);
 
     const addWheel = (isFront, pos, radius) => {
-        var wheelInfo = vehicle.addWheel(
+        const wheelInfo = vehicle.addWheel(
             pos,
             wheelDirectionCS0,
             wheelAxleCS,
@@ -219,8 +219,14 @@ export const resetVehicle = data => {
 };
 
 export const handleVehicleUpdate = (
-    { vehicle, wheels, uuid, state = DEFAULT_VEHICLE_STATE, options = {} },
-    dt,
+    {
+        vehicle,
+        wheels,
+        uuid,
+        state = DEFAULT_VEHICLE_STATE,
+        options = {},
+    }: { vehicle: any; wheels: any; uuid: string; state?: any; options?: Record<string, any> },
+    dt: number,
 ) => {
     let breakingForce = 0;
     let engineForce = 0;
@@ -238,6 +244,7 @@ export const handleVehicleUpdate = (
         if (speed < -1) breakingForce = maxBreakingForce;
         else engineForce = maxEngineForce;
     }
+    // TODO(ts): DEFAULT_VEHICLE_STATE names this flag `breaking`, so `braking` is never set by default.
     if (state.braking) {
         if (speed > 1) breakingForce = maxBreakingForce;
         else engineForce = -maxEngineForce / 2;
@@ -299,5 +306,7 @@ export const handleVehicleUpdate = (
     };
 
     dispatcher.sendBodyUpdate(uuid, p, q, dt, extraData);
+    // TODO(ts): World.updateBodyState destructures ({ uuid, state }) but is called with (uuid, state) here.
+    // @ts-expect-error pre-existing argument mismatch, behaviour kept as is
     world.updateBodyState(uuid, state);
 };

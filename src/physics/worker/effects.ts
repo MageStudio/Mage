@@ -22,7 +22,10 @@ export const createGhostCollider = (radius, position) => {
     return { ghostCollider, transform, shape };
 };
 
-export const forEachGhostCollision = (ghostCollider, forEachCallback = () => {}) => {
+export const forEachGhostCollision = (
+    ghostCollider,
+    forEachCallback: (object: any, transform: any, index: number) => void = () => {},
+) => {
     const collisions = ghostCollider.getNumOverlappingObjects();
     for (let i = 0; i < collisions; i++) {
         const object = Ammo.castObject(ghostCollider.getOverlappingObject(i), Ammo.btRigidBody);
@@ -60,7 +63,7 @@ export const getExplosionImpulse = (position, explosionPosition, strength) => {
     const dy = position.y() - explosionPosition.y();
     const dz = position.z() - explosionPosition.z();
 
-    let length = Math.sqrt(dx * dx + dy * dy + dz * dz);
+    const length = Math.sqrt(dx * dx + dy * dy + dz * dz);
 
     // If the object is at the explosion center, push it straight up instead of
     // producing an unstable near-zero normalization.

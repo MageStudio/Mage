@@ -23,11 +23,11 @@ a single ES module.
 - `src/entities/Entity.ts` and `src/entities/Element.ts`: base classes. Also `src/entities/camera.ts`,
   `src/entities/base/` (Box, Sphere, Plane, Sprite, Label and other primitives) and
   `src/entities/animations/`.
-- `src/physics/index.js`: main-thread physics facade. `src/physics/messages.js`: message names.
-  `src/physics/constants.js`, `src/physics/utils.js`, `src/physics/hitbox.js`: collider constants
+- `src/physics/index.ts`: main-thread physics facade. `src/physics/messages.ts`: message names.
+  `src/physics/constants.ts`, `src/physics/utils.ts`, `src/physics/hitbox.ts`: collider constants
   and helpers.
-- `src/physics/worker/index.js`: message switch running inside the worker. Also
-  `src/physics/worker/world.js`, `elements.js`, `vehicles.js`, `player.js`, `effects.js` and
+- `src/physics/worker/index.ts`: message switch running inside the worker. Also
+  `src/physics/worker/world.ts`, `elements.ts`, `vehicles.ts`, `player.ts`, `effects.ts` and
   `src/physics/worker/lib/` in the same folder.
 - `src/runner/GameRunner.ts` and `src/router/Router.ts`: level registry, lifecycle and
   hash-based routing.
@@ -99,8 +99,8 @@ a single ES module.
 ## Boundaries and invariants
 
 - The main thread never touches Ammo directly. All physics traffic goes through the message
-  names in `src/physics/messages.js`; a new message must be handled in
-  `src/physics/worker/index.js`.
+  names in `src/physics/messages.ts`; a new message must be handled in
+  `src/physics/worker/index.ts`.
 - Worker code is imported with the `worker:` prefix (`worker:./worker`), resolved by rollup's
   web-worker loader. Jest maps it to `__mocks__/workerStub.js`.
 - `src/index.js` is the public surface. Removing or renaming an export is a breaking change.

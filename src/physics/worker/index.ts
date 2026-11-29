@@ -26,7 +26,7 @@ let terminatedBeforeLoad = false;
 const handleLoadEvent = options => Ammo => {
     if (terminatedBeforeLoad) return;
 
-    self.Ammo = Ammo;
+    (self as any).Ammo = Ammo;
 
     onmessage = ({ data }) => {
         switch (data.event) {
