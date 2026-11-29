@@ -1,9 +1,10 @@
 # factory label auto-merge. Template from the factory plugin (references/automerge-workflow.yml);
 # copy to .github/workflows/factory-automerge.yml in each repo listed in auto_merge.label_repos.
 #
-# The factory reviewer adds the `factory-automerge` label to a PR only after a CLEAN review that meets
+# The factory reviewer adds the `pr-automerge` label to a PR only after a CLEAN review that meets
 # every auto_merge condition in factory.md. This workflow then squash-merges the PR, pinned to the head
-# commit, once every check on that commit is green, then closes the PR's "Closes #N" issues. New commits
+# commit, once every check on that commit is green (a merge GitHub refuses for a passing reason, such as
+# "Base branch was modified", is retried 3 times), then closes the PR's "Closes #N" issues. New commits
 # remove the label. Merge conflicts are left to the factory: its picker sweeps reviewed PRs for them.
 #
 # EDIT per repo: the `workflow_run.workflows` list and REQUIRED_WORKFLOWS (the CI workflows that run on
@@ -27,7 +28,7 @@ permissions:
   actions: read
 
 env:
-  LABEL: factory-automerge
+  LABEL: pr-automerge
   REQUIRED_WORKFLOWS: "Tests"  # comma-separated workflow names; "" = no CI required
 
 jobs:
@@ -35,7 +36,7 @@ jobs:
     name: factory-automerge-unlabel
     if: >-
       github.event_name == 'pull_request_target' && github.event.action == 'synchronize' &&
-      contains(github.event.pull_request.labels.*.name, 'factory-automerge')
+      contains(github.event.pull_request.labels.*.name, 'pr-automerge')
     runs-on: ubuntu-latest
     steps:
       - name: Remove the label after new commits
@@ -51,7 +52,7 @@ jobs:
     name: factory-automerge
     if: >-
       (github.event_name == 'pull_request_target' && github.event.action == 'labeled' &&
-       github.event.label.name == 'factory-automerge') ||
+       github.event.label.name == 'pr-automerge') ||
       (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request')
     runs-on: ubuntu-latest
     concurrency:
@@ -150,21 +151,52 @@ jobs:
               continue
             fi
 
-            if out=$(gh api -X PUT "repos/$REPO/pulls/$n/merge" -f merge_method=squash -f sha="$head" 2>&1); then
-              echo "#$n: merged $short"
-              # GitHub doesn't reliably auto-close "Closes #N" issues on merges made with GITHUB_TOKEN,
-              # and the picker only promotes dependants once those issues are CLOSED: close them here.
-              for i in $(jq -r '[(.body // "") | scan("(?i)(?:closes|fixes|resolves) #([0-9]+)") | .[0]] | join(" ")' <<<"$pr"); do
-                if [ "$(gh api "repos/$REPO/issues/$i" --jq .state 2>/dev/null)" = open ]; then
-                  gh api -X PATCH "repos/$REPO/issues/$i" -f state=closed -f state_reason=completed >/dev/null &&
-                    echo "#$n: closed issue #$i"
+            # Merge, pinned to the head commit. A refusal that can pass on its own (HTTP 405 or 409,
+            # "Base branch was modified", "not mergeable" while every check above is green) is retried up
+            # to 3 times, after 10, 30 and 60 seconds. Each retry re-reads the PR first and stops if the PR
+            # is no longer open, the head commit changed, or the label is gone: a new push or a removed
+            # label is a decision, not a failure. A merge conflict is never retried.
+            delays=(10 30 60)
+            attempt=0
+            result=
+            while [ -z "$result" ]; do
+              if out=$(gh api -X PUT "repos/$REPO/pulls/$n/merge" -f merge_method=squash -f sha="$head" 2>&1); then
+                result=merged
+              elif [ "$(gh api "repos/$REPO/pulls/$n" --jq .merged)" = true ]; then
+                result=already
+              elif grep -qi 'merge conflict' <<<"$out"; then
+                result=conflict
+              elif ! grep -qiE 'HTTP (405|409)|Base branch was modified|not mergeable' <<<"$out" || [ "$attempt" -ge 3 ]; then
+                result=fail
+              else
+                echo "#$n: merge of $short refused ($out); retry $((attempt + 1)) of 3 in ${delays[$attempt]}s"
+                sleep "${delays[$attempt]}"
+                attempt=$((attempt + 1))
+                pr=$(gh api "repos/$REPO/pulls/$n")
+                if [ "$(jq -r .state <<<"$pr")" != open ] || [ "$(jq -r .head.sha <<<"$pr")" != "$head" ] ||
+                   ! jq -e --arg l "$LABEL" 'any(.labels[]; .name == $l)' <<<"$pr" >/dev/null; then
+                  result=stale
                 fi
-              done
-            elif [ "$(gh api "repos/$REPO/pulls/$n" --jq .merged)" = true ]; then
-              echo "#$n: already merged"
-            elif grep -qi 'merge conflict' <<<"$out"; then
-              notify "$n" conflict "$head" "Merge conflict with \`$default_branch\`, so this didn't auto-merge. The factory's picker will merge \`$default_branch\` in and send it back for review."
-            else
-              notify "$n" mergefail "$head" "Auto-merge of $short failed: $out"
-            fi
+              fi
+            done
+
+            case "$result" in
+              merged)
+                echo "#$n: merged $short"
+                # GitHub doesn't reliably auto-close "Closes #N" issues on merges made with GITHUB_TOKEN,
+                # and the picker only promotes dependants once those issues are CLOSED: close them here.
+                for i in $(jq -r '[(.body // "") | scan("(?i)(?:closes|fixes|resolves) #([0-9]+)") | .[0]] | join(" ")' <<<"$pr"); do
+                  if [ "$(gh api "repos/$REPO/issues/$i" --jq .state 2>/dev/null)" = open ]; then
+                    gh api -X PATCH "repos/$REPO/issues/$i" -f state=closed -f state_reason=completed >/dev/null &&
+                      echo "#$n: closed issue #$i"
+                  fi
+                done
+                ;;
+              already) echo "#$n: already merged" ;;
+              conflict)
+                notify "$n" conflict "$head" "Merge conflict with \`$default_branch\`, so this didn't auto-merge. The factory's picker will merge \`$default_branch\` in and send it back for review."
+                ;;
+              stale) echo "#$n: closed, the head commit changed, or the label was removed while retrying; not merging $short" ;;
+              fail) notify "$n" mergefail "$head" "Auto-merge of $short failed: $out" ;;
+            esac
           done
