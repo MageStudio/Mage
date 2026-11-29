@@ -29,26 +29,26 @@ a single ES module.
 - `src/physics/worker/index.js`: message switch running inside the worker. Also
   `src/physics/worker/world.js`, `elements.js`, `vehicles.js`, `player.js`, `effects.js` and
   `src/physics/worker/lib/` in the same folder.
-- `src/runner/GameRunner.js` and `src/router/Router.js`: level registry, lifecycle and
+- `src/runner/GameRunner.js` and `src/router/Router.ts`: level registry, lifecycle and
   hash-based routing.
-- `src/state/`: `mage.state`, the game state store. `index.js` is the `State` singleton (immutable
-  `{ game, level }` tree, subscriptions, `batch`, `hydrate`, restore and autosave), `paths.js` and
-  `validate.js` (path parsing, JSON-safe check and freeze), `history.js` (undo/redo of roots) and
-  `saves.js` (save slots over a storage adapter, `localStorage` by default).
+- `src/state/`: `mage.state`, the game state store. `index.ts` is the `State` singleton (immutable
+  `{ game, level }` tree, subscriptions, `batch`, `hydrate`, restore and autosave), `paths.ts` and
+  `validate.ts` (path parsing, JSON-safe check and freeze), `history.ts` (undo/redo of roots) and
+  `saves.ts` (save slots over a storage adapter, `localStorage` by default).
 - `src/ui/`: inferno-based UI components, such as the loading screen and labels. `UI.isLoadingScreenVisible()` reports whether the loading screen is requested.
 - `src/ui/hud/`: the public `UI` export, a DOM HUD layer (`.mage-hud` root inside
   `Config.container()`) of button, label and input widgets driven through `HudElement` handles
-  (`index.js`, `HudElement.js`, `anchors.js`, `styles.js`). Built per level from
+  (`index.ts`, `HudElement.ts`, `anchors.ts`, `styles.ts`). Built per level from
   `Config.ui(path).hud` and cleared on dispose; has an edit mode used by the editor. It also holds
-  entity labels (`labels.js`): `Entity.setLabel` creates a DOM label in a `.mage-labels` layer
+  entity labels (`labels.ts`): `Entity.setLabel` creates a DOM label in a `.mage-labels` layer
   (first child of `.mage-hud`) that `UI.updateLabels(camera)` projects every frame.
-- `src/scripts/`: `BaseScript.js`, `StaticScript.js`, `Scripts.js` and `src/scripts/builtin/`.
+- `src/scripts/`: `BaseScript.ts`, `StaticScript.ts`, `Scripts.ts` and `src/scripts/builtin/`.
 - `src/lights/`, `src/materials/`, `src/models/`, `src/images/`, `src/audio/`, `src/video/`,
   `src/loaders/`, `src/controls/`: asset managers and feature modules.
 - `src/fx/`: materials (water, ocean, mirror), scenery (sky, skybox), shaders, particles,
   post-processing.
 - `src/lib/`: shared helpers (math, uuid, colour, easing, feature detection, URL and query).
-- `src/env.js`: reads engine settings such as `MAGE_ASSETS_BASE_URL` from the host page.
+- `src/env.ts`: reads engine settings such as `MAGE_ASSETS_BASE_URL` from the host page.
 - `config/index.js` and `config/rollup.main.js`: rollup configuration; the build output goes
   to the gitignored `dist/mage.js`.
 - `scripts/verify-compound-colliders.js` and `scripts/verify-hull-colliders.js`: collider checks.
@@ -108,7 +108,7 @@ a single ES module.
   how elements are registered.
 - `Universe` keys elements by body uuid; `Scene.add` and `Scene.remove` keep it in sync.
 - Only one level runs at a time (`GameRunner.running`).
-- `src/state/saves.js` reaches `GameRunner` only at call time, because `state/index` and
+- `src/state/saves.ts` reaches `GameRunner` only at call time, because `state/index` and
   `GameRunner` import each other; keep it that way and don't read `State` at module top level.
 - The bundle is a build artefact and is gitignored; `dist/ammo.js` is tracked.
 

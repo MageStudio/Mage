@@ -43,10 +43,10 @@ import {
 } from "three";
 import * as fflate from "../lib/fflate.js";
 import { NURBSCurve } from "./curves/NURBSCurve.js";
-import { NOOP } from "../lib/functions.js";
+import { NOOP } from "../lib/functions";
 import RequirementsTracer, { MODELS_REQUIREMENTS } from "./RequirementsTracer.js";
 import { isAbsoluteURL } from "./utils.js";
-import env from "../env.js";
+import env from "../env";
 
 /**
  * Loader loads FBX file and generates Group representing FBX scene.
