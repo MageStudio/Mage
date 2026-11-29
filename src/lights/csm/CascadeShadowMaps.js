@@ -1,5 +1,5 @@
 import { Vector2, Vector3, DirectionalLight, MathUtils, ShaderChunk, Matrix4, Box3 } from "three";
-import Scene from "../../core/Scene.js";
+import Scene from "../../core/Scene";
 import Frustum from "./Frustum.js";
 import Shader from "./Shader.js";
 

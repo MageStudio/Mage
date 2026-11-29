@@ -15,12 +15,12 @@ a single ES module.
 
 - `src/index.js`: package entry. Re-exports entities, lights, audio, fx, controls, physics,
   UI helpers and a few third-party namespaces (`THREE`, `rxjs`, `xstate`, inferno).
-- `src/core/Scene.js`: THREE scene, renderer and element list. `src/core/Level.js`: base class
-  for levels and the frame loop. Also in `src/core/`: `config.js`, `Instancing.js` (opt-in
-  InstancedMesh batching of repeated model meshes), `universe.js` (uuid to element
-  lookup), `Assets.js`, `Importer.js` and `Exporter.js` (level data in and out), `Stats.js`,
-  `window.js`, and `src/core/input/` (keyboard, mouse, gamepad).
-- `src/entities/Entity.js` and `src/entities/Element.js`: base classes. Also `src/entities/camera.js`,
+- `src/core/Scene.ts`: THREE scene, renderer and element list. `src/core/Level.ts`: base class
+  for levels and the frame loop. Also in `src/core/`: `config.ts`, `Instancing.ts` (opt-in
+  InstancedMesh batching of repeated model meshes), `universe.ts` (uuid to element
+  lookup), `Assets.ts`, `Importer.ts` and `Exporter.ts` (level data in and out), `Stats.ts`,
+  `window.ts`, and `src/core/input/` (keyboard, mouse, gamepad).
+- `src/entities/Entity.ts` and `src/entities/Element.ts`: base classes. Also `src/entities/camera.ts`,
   `src/entities/base/` (Box, Sphere, Plane, Sprite, Label and other primitives) and
   `src/entities/animations/`.
 - `src/physics/index.js`: main-thread physics facade. `src/physics/messages.js`: message names.
@@ -29,7 +29,7 @@ a single ES module.
 - `src/physics/worker/index.js`: message switch running inside the worker. Also
   `src/physics/worker/world.js`, `elements.js`, `vehicles.js`, `player.js`, `effects.js` and
   `src/physics/worker/lib/` in the same folder.
-- `src/runner/GameRunner.js` and `src/router/Router.ts`: level registry, lifecycle and
+- `src/runner/GameRunner.ts` and `src/router/Router.ts`: level registry, lifecycle and
   hash-based routing.
 - `src/state/`: `mage.state`, the game state store. `index.ts` is the `State` singleton (immutable
   `{ game, level }` tree, subscriptions, `batch`, `hydrate`, restore and autosave), `paths.ts` and
