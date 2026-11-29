@@ -17,8 +17,49 @@ const UNLOCK_EVENT = { type: "unlock" };
 
 const PI_2 = Math.PI / 2;
 
+export interface FirstPersonControlOptions {
+    close?: number;
+    far?: number;
+    position?: { x: number; y: number; z: number };
+    jumpSpeed?: number;
+    speed?: number;
+    slowDownFactor?: number;
+    mass?: number;
+    height?: number;
+    sensitivity?: number;
+    // TODO(ts): target is an engine Entity; typed loosely until the entity types are public.
+    target?: any;
+    physicsEnabled?: boolean;
+}
+
+export interface FirstPersonControlMovement {
+    forward?: boolean;
+    backwards?: boolean;
+    left?: boolean;
+    right?: boolean;
+}
+
 export default class FirstPersonControl extends EventDispatcher {
-    constructor(camera, domElement, options = {}) {
+    declare options: Required<FirstPersonControlOptions>;
+    // TODO(ts): camera and character are engine entities; typed loosely.
+    declare camera: any;
+    declare character: any;
+    declare domElement: HTMLElement;
+    declare isLocked: boolean;
+    declare euler: Euler;
+    declare vector: Vector3;
+    declare raycaster: Raycaster;
+    declare headRaycaster: Raycaster;
+    declare movement: FirstPersonControlMovement;
+    declare canJump: boolean;
+    declare velocity: Vector3;
+    declare direction: Vector3;
+
+    constructor(
+        camera: any,
+        domElement?: HTMLElement | null,
+        options: FirstPersonControlOptions = {},
+    ) {
         super();
 
         const {

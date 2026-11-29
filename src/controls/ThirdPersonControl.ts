@@ -12,8 +12,61 @@ const CHANGE_EVENT = { type: "change" };
 const LOCK_EVENT = { type: "lock" };
 const UNLOCK_EVENT = { type: "unlock" };
 
+export interface ThirdPersonControlOptions {
+    distance?: number;
+    cameraHeight?: number;
+    heightOffset?: number;
+    sensitivity?: number;
+    // TODO(ts): target is an engine Entity; typed loosely until the entity types are public.
+    target?: any;
+    physicsEnabled?: boolean;
+    speed?: number;
+    jumpSpeed?: number;
+    mass?: number;
+    groundLevel?: number;
+    height?: number;
+    slowDownFactor?: number;
+    minPolarAngle?: number;
+    maxPolarAngle?: number;
+    originOffset?: { x: number; y: number; z: number };
+}
+
+export interface ThirdPersonControlMovement {
+    forward?: boolean;
+    backwards?: boolean;
+    left?: boolean;
+    right?: boolean;
+}
+
 export default class ThirdPersonControl extends EventDispatcher {
-    constructor(camera, domElement, options = {}) {
+    declare options: Required<Omit<ThirdPersonControlOptions, "heightOffset" | "height">>;
+    // TODO(ts): camera and character are engine entities; typed loosely.
+    declare camera: any;
+    declare character: any;
+    declare domElement: HTMLElement;
+    declare isLocked: boolean;
+    declare theta: number;
+    declare phi: number;
+    declare movement: ThirdPersonControlMovement;
+    declare canJump: boolean;
+    declare velocity: Vector3;
+    declare characterQuaternion: Quaternion;
+    declare characterYaw: number;
+    declare hasMovementInput: boolean;
+    declare wantsJump: boolean;
+    declare spaceHeld: boolean;
+    declare _onClick: () => void;
+    declare _onMouseMove: (event: MouseEvent) => void;
+    declare _onKeyDown: (event: KeyboardEvent) => void;
+    declare _onKeyUp: (event: KeyboardEvent) => void;
+    declare _onPointerlockChange: () => void;
+    declare _onPointerlockError: (event: Event) => void;
+
+    constructor(
+        camera: any,
+        domElement?: HTMLElement | null,
+        options: ThirdPersonControlOptions = {},
+    ) {
         super();
 
         const {
@@ -428,7 +481,7 @@ export default class ThirdPersonControl extends EventDispatcher {
             const cameraDirection = this.getCameraForwardXZ();
             const { y, w } = this.characterQuaternion;
 
-            const state = {
+            const state: Record<string, any> = {
                 movement: this.movement,
                 quaternion: { x: 0, y, z: 0, w },
                 cameraDirection,
