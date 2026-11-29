@@ -1,5 +1,9 @@
 import { Pausable } from "./pausable";
 
+import type { Event } from "three";
+import type { KeyboardOptions } from "./Keyboard";
+import type { MouseOptions } from "./Mouse";
+import type { PressedButton } from "./Gamepad";
 import Keyboard, { KEY_COMBO, KEY_DOWN, KEY_PRESS, KEY_UP } from "./Keyboard";
 
 import Mouse, { MOUSE_DOWN, MOUSE_UP, ELEMENT_CLICK, ELEMENT_DESELECT, MOUSE_MOVE } from "./Mouse";
@@ -44,9 +48,28 @@ export const INPUT_EVENTS = {
     AXIS_CHANGE_EVENT,
 };
 
-const DEFAULT_ENABLE_OPTIONS = {};
+export interface InputEnableOptions {
+    gamepad?: any;
+    keyboard?: KeyboardOptions;
+    mouse?: MouseOptions;
+}
+
+export interface InputSnapshot {
+    keys: Map<string, string>;
+    mouseButtons: Set<number>;
+    gamepadButtons: PressedButton[];
+}
+
+const DEFAULT_ENABLE_OPTIONS: InputEnableOptions = {};
 
 export class Input extends Pausable() {
+    declare enabled: boolean;
+    declare mouse: Mouse;
+    declare keyboard: Keyboard;
+    declare gamepad: Gamepad;
+    declare snapshot: InputSnapshot;
+    declare enableOptions: InputEnableOptions;
+
     constructor() {
         super();
         this.enabled = false;
@@ -56,7 +79,7 @@ export class Input extends Pausable() {
         this.snapshot = { keys: new Map(), mouseButtons: new Set(), gamepadButtons: [] };
     }
 
-    setPaused(flag) {
+    setPaused(flag: boolean): void {
         const wasPaused = this.paused;
         super.setPaused(flag);
 
@@ -73,7 +96,7 @@ export class Input extends Pausable() {
         }
     }
 
-    dispatchMissedReleases() {
+    dispatchMissedReleases(): void {
         const { keys, mouseButtons, gamepadButtons } = this.snapshot;
 
         keys.forEach((key, code) => {
@@ -95,11 +118,11 @@ export class Input extends Pausable() {
         this.snapshot = { keys: new Map(), mouseButtons: new Set(), gamepadButtons: [] };
     }
 
-    get EVENTS() {
+    get EVENTS(): typeof INPUT_EVENTS {
         return INPUT_EVENTS;
     }
 
-    enable(options = DEFAULT_ENABLE_OPTIONS) {
+    enable(options: InputEnableOptions = DEFAULT_ENABLE_OPTIONS): void {
         if (!this.enabled) {
             this.enableOptions = options;
             // disable* drops the devices; build fresh ones so a later enable works.
@@ -117,7 +140,7 @@ export class Input extends Pausable() {
         }
     }
 
-    disable() {
+    disable(): void {
         if (this.enabled) {
             this.disableKeyboard();
             this.disableMouse();
@@ -126,11 +149,11 @@ export class Input extends Pausable() {
         }
     }
 
-    isEnabled() {
+    isEnabled(): boolean {
         return this.enabled;
     }
 
-    enableGamepad(options = {}) {
+    enableGamepad(options: any = {}): void {
         this.gamepad.enable(options);
         this.gamepad.addEventListener(GAMEPAD_CONNECTED_EVENT, this.propagate, {
             whilePaused: true,
@@ -149,7 +172,7 @@ export class Input extends Pausable() {
         });
     }
 
-    enableKeyboard(options = {}) {
+    enableKeyboard(options: KeyboardOptions = {}): void {
         this.keyboard.enable(options);
 
         this.keyboard.addEventListener(KEY_DOWN, this.propagate, { whilePaused: true });
@@ -157,7 +180,7 @@ export class Input extends Pausable() {
         this.keyboard.addEventListener(KEY_COMBO, this.propagate, { whilePaused: true });
     }
 
-    enableMouse(options = {}) {
+    enableMouse(options: MouseOptions = {}): void {
         this.mouse.enable(options);
         this.mouse.addEventListener(MOUSE_DOWN, this.propagate, { whilePaused: true });
         this.mouse.addEventListener(MOUSE_UP, this.propagate, { whilePaused: true });
@@ -170,11 +193,11 @@ export class Input extends Pausable() {
         });
     }
 
-    propagate = event => {
+    propagate = (event: Event): void => {
         this.dispatchEvent(event);
     };
 
-    disableKeyboard() {
+    disableKeyboard(): void {
         this.keyboard.disable();
         this.keyboard.removeEventListener(KEY_DOWN, this.propagate);
         this.keyboard.removeEventListener(KEY_UP, this.propagate);
@@ -183,7 +206,7 @@ export class Input extends Pausable() {
         this.keyboard = undefined;
     }
 
-    disableMouse() {
+    disableMouse(): void {
         this.mouse.disable();
         this.mouse.removeEventListener(MOUSE_DOWN, this.propagate);
         this.mouse.removeEventListener(MOUSE_UP, this.propagate);
@@ -194,7 +217,7 @@ export class Input extends Pausable() {
         this.mouse = undefined;
     }
 
-    disableGamepad() {
+    disableGamepad(): void {
         this.gamepad.disable();
         this.gamepad.removeEventListener(GAMEPAD_CONNECTED_EVENT, this.propagate);
         this.gamepad.removeEventListener(GAMEPAD_DISCONNECTED_EVENT, this.propagate);
@@ -205,7 +228,7 @@ export class Input extends Pausable() {
         this.gamepad = null;
     }
 
-    update() {
+    update(_dt?: number): void {
         if (this.isEnabled() && this.gamepad.isEnabled()) {
             this.gamepad.update();
         }

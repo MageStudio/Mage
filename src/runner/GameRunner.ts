@@ -1,4 +1,5 @@
 import Level from "../core/Level";
+import type { LevelConstructor, LevelProps } from "../core/Level";
 import { PATH_NOT_FOUND } from "../lib/messages";
 import Physics, { PHYSICS_STATES } from "../physics";
 import { Importer } from "../core/Importer";
@@ -11,7 +12,26 @@ import { pauseAllTweens, resumeAllTweens, clearAllTweens } from "../lib/easing";
 import { requestLoadingScreen, removeLoadingScreen } from "../ui";
 import State from "../state";
 
+// Options passed to GameRunner.start; the level receives them (plus `path`) as its props.
+export interface GameRunnerStartOptions {
+    [key: string]: any;
+}
+
+export interface GameRunnerPauseOptions {
+    // Pass false to keep the audio context running while paused.
+    audio?: boolean;
+}
+
 export class GameRunner {
+    declare store: Record<string, LevelConstructor>;
+    declare running: Level | null;
+    declare levelReady: boolean;
+    declare paused: boolean;
+    declare audioSuspended: boolean;
+    declare restartPromise: Promise<Level> | null;
+    declare currentPath: string;
+    declare currentOptions: GameRunnerStartOptions;
+
     constructor() {
         this.store = {};
         this.running = null;
@@ -21,35 +41,35 @@ export class GameRunner {
         this.restartPromise = null;
     }
 
-    has(path) {
+    has(path: string): boolean {
         return Object.keys(this.store).includes(path);
     }
 
-    get(path) {
+    get(path: string): LevelConstructor | undefined {
         return this.store[path];
     }
 
-    getCurrentLevel() {
+    getCurrentLevel(): Level | null {
         return this.running;
     }
 
-    setCurrentLevel(level) {
+    setCurrentLevel(level: Level | null): void {
         this.running = level;
     }
 
-    getCurrentPath() {
+    getCurrentPath(): string {
         return this.currentPath;
     }
 
-    setCurrentPath(path) {
+    setCurrentPath(path: string): void {
         this.currentPath = path;
     }
 
-    static isValidClassname(classname) {
+    static isValidClassname(classname: unknown): boolean {
         return typeof classname === "function";
     }
 
-    register(path, classname) {
+    register(path: string, classname?: LevelConstructor): boolean {
         try {
             if (GameRunner.isValidClassname(classname)) {
                 this.store[path] = classname;
@@ -62,9 +82,9 @@ export class GameRunner {
         }
     }
 
-    createNewLevel = (path, options) => {
+    createNewLevel = (path: string, options?: GameRunnerStartOptions): Level => {
         const classname = this.get(path);
-        const levelConfig = {
+        const levelConfig: LevelProps = {
             ...options,
             path,
         };
@@ -74,24 +94,24 @@ export class GameRunner {
         return level;
     };
 
-    assertReady(method) {
+    assertReady(method: string): void {
         if (!this.levelReady) {
             throw new Error(`GameRunner.${method}: no level is running`);
         }
     }
 
-    isPaused() {
+    isPaused(): boolean {
         return this.levelReady && this.paused;
     }
 
-    resumeAudioIfSuspended() {
+    resumeAudioIfSuspended(): void {
         if (this.audioSuspended) {
             this.audioSuspended = false;
             Audio.context.resume();
         }
     }
 
-    pause(options = {}) {
+    pause(options: GameRunnerPauseOptions = {}): void {
         this.assertReady("pause");
 
         if (this.paused) {
@@ -116,7 +136,7 @@ export class GameRunner {
         Universe.onPause();
     }
 
-    resume() {
+    resume(): void {
         this.assertReady("resume");
 
         if (!this.paused) {
@@ -139,7 +159,7 @@ export class GameRunner {
         Universe.onResume();
     }
 
-    togglePause(options = {}) {
+    togglePause(options: GameRunnerPauseOptions = {}): void {
         this.assertReady("togglePause");
 
         if (this.paused) {
@@ -149,7 +169,7 @@ export class GameRunner {
         }
     }
 
-    restart() {
+    restart(): Promise<Level> {
         if (this.restartPromise) {
             return this.restartPromise;
         }
@@ -160,9 +180,9 @@ export class GameRunner {
             this.restartPromise = null;
         };
 
-        this.restartPromise = new Promise((resolve, reject) => {
+        this.restartPromise = new Promise<Level>((resolve, reject) => {
             setTimeout(() => {
-                const fail = error => {
+                const fail = (error: unknown): void => {
                     removeLoadingScreen();
                     reject(error);
                 };
@@ -193,7 +213,7 @@ export class GameRunner {
         return this.restartPromise;
     }
 
-    disposeCurrentLevel = () => {
+    disposeCurrentLevel = (): void => {
         if (this.paused) {
             this.resumeAudioIfSuspended();
             Input.setPaused(false);
@@ -209,8 +229,8 @@ export class GameRunner {
         this.running = null;
     };
 
-    start = (path, options = {}) => {
-        return new Promise((resolve, reject) => {
+    start = (path: string, options: GameRunnerStartOptions = {}): Promise<Level> => {
+        return new Promise<Level>((resolve, reject) => {
             if (!this.has(path)) {
                 reject(PATH_NOT_FOUND);
                 return;

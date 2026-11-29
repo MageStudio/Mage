@@ -16,14 +16,39 @@ import { EventDispatcher } from "three";
 import { ONCREATE_NOT_AVAILABLE } from "../lib/messages";
 import Camera from "../entities/camera";
 
-export const author = {
+export interface Author {
+    name: string;
+    email: string;
+    website: string;
+}
+
+// Props a level is created with: GameRunner.start options plus the route path.
+export interface LevelProps {
+    path?: string;
+    [key: string]: any;
+}
+
+export interface LevelJSON {
+    [key: string]: any;
+}
+
+export type LevelConstructor = new (props?: LevelProps) => Level;
+
+export const author: Author = {
     name: "Marco Stagni",
     email: "mrc.stagni@gmail.com",
     website: "http://mage.studio",
 };
 
 export class Level extends EventDispatcher {
-    constructor(props) {
+    declare props: LevelProps;
+    declare name: string;
+    declare debug: boolean;
+    declare inputListenersAreSet: boolean;
+    declare __paused: boolean;
+    declare requestAnimationFrameId: number;
+
+    constructor(props?: LevelProps) {
         super();
 
         this.props = props;
@@ -35,32 +60,32 @@ export class Level extends EventDispatcher {
         this.render = this.render.bind(this);
     }
 
-    getName() {
+    getName(): string {
         return this.name;
     }
 
-    getPath() {
+    getPath(): string {
         return this.props.path;
     }
 
-    prepareScene() {}
+    prepareScene(): void {}
 
-    onCreate() {}
-    onStart() {}
-    onUpdate() {}
-    onPause() {}
-    onResume() {}
+    onCreate(): void {}
+    onStart(): void {}
+    onUpdate(_dt?: number): void {}
+    onPause(): void {}
+    onResume(): void {}
 
-    __setPaused(flag) {
+    __setPaused(flag: boolean): void {
         this.__paused = !!flag;
     }
 
-    __isPaused() {
+    __isPaused(): boolean {
         return this.__paused;
     }
 
-    onBeforeDispose() {}
-    onDispose() {}
+    onBeforeDispose(): void {}
+    onDispose(): void {}
 
     // parseLevelData = () => {};
 
@@ -78,13 +103,13 @@ export class Level extends EventDispatcher {
     //     return Promise.resolve();
     // };
 
-    requestNextAnimationFrame() {
+    requestNextAnimationFrame(): void {
         this.requestAnimationFrameId = requestNextFrame(this.render);
     }
 
-    cancelNextAnimationFrame = () => cancelAnimationFrame(this.requestAnimationFrameId);
+    cancelNextAnimationFrame = (): void => cancelAnimationFrame(this.requestAnimationFrameId);
 
-    render() {
+    render(): void {
         // renderer.info.autoReset is off, so it is reset here, once per frame. Renders made
         // between frames (e.g. Controls change handlers) count towards the next frame.
         Scene.getRenderer().info.reset();
@@ -121,7 +146,7 @@ export class Level extends EventDispatcher {
         this.requestNextAnimationFrame();
     }
 
-    init = () => {
+    init = (): Promise<void> => {
         Scene.create(this.getName());
         Instancing.setEnabled(Boolean(Config.rendering()?.instancing));
         // Scene camera is for editor navigation, not serializable
@@ -142,7 +167,7 @@ export class Level extends EventDispatcher {
         });
     };
 
-    dispose = () => {
+    dispose = (): void => {
         this.onBeforeDispose();
 
         Physics.dispose();
@@ -160,7 +185,7 @@ export class Level extends EventDispatcher {
         this.onDispose();
     };
 
-    toJSON(parseJSON = true) {
+    toJSON(parseJSON = true): LevelJSON {
         return {
             ...Lights.toJSON(parseJSON),
             ...Universe.toJSON(parseJSON),

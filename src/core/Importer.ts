@@ -48,10 +48,45 @@ import Images from "../images/Images";
 import Scene from "./Scene";
 import Physics from "../physics";
 
+// Serialized level data (a level snapshot). Entries are unvalidated JSON.
+export interface LevelData {
+    elements?: any[];
+    lights?: any[];
+    audio?: any[];
+    sounds?: any[];
+    cameras?: any[];
+    particles?: any[];
+    [key: string]: any;
+}
+
+export interface ImportOptions {
+    skipPosition?: boolean;
+    skipRotation?: boolean;
+    skipQuaternion?: boolean;
+    skipScale?: boolean;
+    skipOpacity?: boolean;
+    skipName?: boolean;
+    skipWorldTransform?: boolean;
+    skipTags?: boolean;
+    // false keeps the scene camera unchanged when a game camera is imported
+    applyToSceneCamera?: boolean;
+    [key: string]: any;
+}
+
+export interface LevelSnapshotSource {
+    url?: string;
+    data?: LevelData;
+    options?: ImportOptions;
+}
+
 // class responsible for importing level data from a file
 export class Importer {
     // Importer gets config, containing either a level or a url
-    static importLevelSnapshot({ url, data, options = {} } = {}) {
+    static importLevelSnapshot({
+        url,
+        data,
+        options = {},
+    }: LevelSnapshotSource = {}): Promise<any> {
         if (getWindow() && url) {
             return fetch(url)
                 .then(res => res.json())
@@ -66,7 +101,11 @@ export class Importer {
         return Promise.resolve();
     }
 
-    static completeCommonCreationSteps(element, elementData, options = {}) {
+    static completeCommonCreationSteps(
+        element: any,
+        elementData: any,
+        options: ImportOptions = {},
+    ): void {
         const {
             skipPosition = false,
             skipRotation = false,
@@ -139,7 +178,11 @@ export class Importer {
         }
     }
 
-    static async completeElementCreation(element, elementData, options) {
+    static async completeElementCreation(
+        element: any,
+        elementData: any,
+        options?: ImportOptions,
+    ): Promise<void> {
         Importer.completeCommonCreationSteps(element, elementData, options);
 
         // setting material
@@ -219,7 +262,7 @@ export class Importer {
     }
 
     // Sky and Skybox scenery are visual-only backdrops that must never collide.
-    static isNonCollidableBackdrop(element) {
+    static isNonCollidableBackdrop(element: any): boolean {
         const subtype = element.getEntitySubtype && element.getEntitySubtype();
         return (
             subtype === ENTITY_TYPES.SCENERY.SUBTYPES.SKY ||
@@ -229,7 +272,7 @@ export class Importer {
 
     // True if any ancestor of `element` already owns physics — meaning `element`
     // is a welded child that belongs in an ancestor's compound body, not a root.
-    static hasPhysicsEnabledAncestor(element) {
+    static hasPhysicsEnabledAncestor(element: any): boolean {
         let current = element.getParent && element.getParent();
         while (current) {
             if (current.isPhysicsEnabled && current.isPhysicsEnabled()) return true;
@@ -241,10 +284,10 @@ export class Importer {
     // Build physics bodies now that the full hierarchy exists. Each physics
     // subtree root (physics-enabled, no physics ancestor) is realized once;
     // realizeSubtree folds its welded descendants into one compound body.
-    static realizePhysics(elements) {
+    static realizePhysics(elements: any[]): void {
         for (const elementData of elements) {
             if (!elementData.physics?.options) continue;
-            const element = Universe.getByUUID(elementData.uuid);
+            const element = Universe.getByUUID(elementData.uuid) as Element;
             if (!element || !element.isPhysicsEnabled()) continue;
             if (Importer.hasPhysicsEnabledAncestor(element)) continue;
             // Contain per-element realize failures (e.g. an invalid standalone
@@ -261,7 +304,7 @@ export class Importer {
         }
     }
 
-    static completeLightCreation(light, lightData, options) {
+    static completeLightCreation(light: any, lightData: any, options?: ImportOptions): void {
         // always setting skipOpacity to true
         Importer.completeCommonCreationSteps(light, lightData, { ...options, skipOpacity: true });
 
@@ -313,7 +356,7 @@ export class Importer {
         }
     }
 
-    static completeSkyCreation(sky, skyData, options) {
+    static completeSkyCreation(sky: any, skyData: any, options?: ImportOptions): void {
         // calling completeElementCreation to set position, rotation, quaternion, scale, opacity, name, material, textures, scripts, and data
         Importer.completeCommonCreationSteps(sky, skyData, { ...options, skipScale: true });
 
@@ -348,13 +391,13 @@ export class Importer {
         }
     }
 
-    static completeSkyboxCreation(skybox, skyboxData, options) {
+    static completeSkyboxCreation(skybox: any, skyboxData: any, options?: ImportOptions): void {
         Importer.completeCommonCreationSteps(skybox, skyboxData, { ...options, skipScale: true });
         // Skybox texture is set during construction via the texture option
         // No additional setup needed beyond common creation steps
     }
 
-    static completeWaterCreation(water, waterData, options) {
+    static completeWaterCreation(water: any, waterData: any, options?: ImportOptions): void {
         Importer.completeCommonCreationSteps(water, waterData, { ...options, skipScale: true });
 
         const waterOptions = waterData.options || {};
@@ -371,7 +414,7 @@ export class Importer {
         }
     }
 
-    static completeMirrorCreation(mirror, mirrorData, options) {
+    static completeMirrorCreation(mirror: any, mirrorData: any, options?: ImportOptions): void {
         Importer.completeCommonCreationSteps(mirror, mirrorData, options);
 
         const mirrorOptions = mirrorData.options || {};
@@ -385,7 +428,11 @@ export class Importer {
         }
     }
 
-    static async completeSpriteCreation(sprite, spriteData, options) {
+    static async completeSpriteCreation(
+        sprite: any,
+        spriteData: any,
+        options?: ImportOptions,
+    ): Promise<void> {
         // calling completeElementCreation to set position, rotation, quaternion, scale, opacity, name, material, textures, scripts, and data
         await Importer.completeElementCreation(sprite, spriteData, options);
 
@@ -415,7 +462,7 @@ export class Importer {
         }
     }
 
-    static completeSoundCreation(sound, soundData, options) {
+    static completeSoundCreation(sound: any, soundData: any, options?: ImportOptions): void {
         Importer.completeCommonCreationSteps(sound, soundData, {
             ...options,
             skipOpacity: true,
@@ -431,7 +478,11 @@ export class Importer {
         }
     }
 
-    static async completeParticleCreation(emitter, particleData, options) {
+    static async completeParticleCreation(
+        emitter: any,
+        particleData: any,
+        options?: ImportOptions,
+    ): Promise<void> {
         Importer.completeCommonCreationSteps(emitter, particleData, {
             ...options,
             skipOpacity: true,
@@ -465,7 +516,7 @@ export class Importer {
         }
     }
 
-    static async parseLevelData(data = {}, options = {}) {
+    static async parseLevelData(data: LevelData = {}, options: ImportOptions = {}): Promise<any> {
         const {
             elements = [],
             lights = [],

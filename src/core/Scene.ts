@@ -12,7 +12,46 @@ import Physics from "../physics";
 import { PHYSICS_EVENTS } from "../physics/messages";
 import Controls from "../controls/Controls";
 import { ENTITY_TYPES } from "../entities/constants";
+import type { Object3D, Texture, Color, ShadowMapType, ToneMapping, TextureEncoding } from "three";
+import type Entity from "../entities/Entity";
+import type Camera from "../entities/camera";
+
+export interface HierarchyOptions {
+    parseJSON?: boolean;
+    [key: string]: any;
+}
+
+export interface HierarchyNode {
+    element: any;
+    children: HierarchyNode[];
+}
+
+export interface SceneJSON {
+    name: string;
+    uuid: string;
+    entityType: typeof ENTITY_TYPES.SCENE;
+    background: any;
+    clearColor: any;
+    alpha: number;
+    outputEncoding: any;
+    fog: any;
+}
+
 export class Scene {
+    declare clock: Clock;
+    declare rendererElements: Record<string, HTMLElement>;
+    declare elements: Entity[];
+    declare elementsVersion: number;
+    declare clearColor: any;
+    declare alpha: number;
+    declare shadowType: ShadowMapType;
+    declare scene: THREEScene;
+    declare gizmoScene: THREEScene;
+    declare renderer: WebGLRenderer;
+    declare camera: Camera;
+    declare helpersVisible: boolean;
+    declare outputEncoding: any;
+
     constructor() {
         this.clock = new Clock();
         this.rendererElements = {};
@@ -25,11 +64,11 @@ export class Scene {
         this.shadowType = mapShadowTypeToShadowMap(DEFAULT_SHADOWTYPE);
     }
 
-    getEntityType() {
+    getEntityType(): typeof ENTITY_TYPES.SCENE {
         return ENTITY_TYPES.SCENE;
     }
 
-    createScene(name = generateRandomName("LevelName")) {
+    createScene(name: string = generateRandomName("LevelName")): void {
         const fog = Config.fog();
 
         this.scene = new THREEScene();
@@ -42,41 +81,42 @@ export class Scene {
         this.gizmoScene.name = `${name}-gizmos`;
 
         if (fog.enabled) {
+            // @ts-expect-error TODO(ts): Scene has no `fog` method (setFog exists), so an enabled fog config throws here
             this.fog(fog.color, fog.density);
         }
     }
 
     // Gizmos live in their own scene: no Universe sync, no entry in `elements`.
-    addGizmo(object) {
+    addGizmo(object: Object3D): void {
         if (this.gizmoScene) {
             this.gizmoScene.add(object);
         }
     }
 
-    removeGizmo(object) {
+    removeGizmo(object: Object3D): void {
         if (this.gizmoScene) {
             this.gizmoScene.remove(object);
         }
     }
 
-    uuid() {
+    uuid(): string {
         return this.scene.uuid;
     }
 
-    getName() {
+    getName(): string {
         return this.scene.name;
     }
 
-    getScene() {
+    getScene(): THREEScene {
         return this.scene;
     }
 
-    getChildren() {
+    getChildren(): Object3D[] {
         return this.scene.children;
     }
 
-    updateChildren() {
-        this.scene.traverse(child => {
+    updateChildren(): void {
+        this.scene.traverse((child: any) => {
             if (child.material) {
                 if (Array.isArray(child.material)) {
                     child.material.forEach(m => (m.needsUpdate = true));
@@ -87,7 +127,7 @@ export class Scene {
         });
     }
 
-    add(body, element, addUniverse = true) {
+    add(body: Object3D, element?: Entity, addUniverse = true): void {
         this.scene.add(body);
         this.elementsVersion++;
         if (element) {
@@ -107,7 +147,7 @@ export class Scene {
         }
     }
 
-    getHierarchy(options = {}) {
+    getHierarchy(options: HierarchyOptions = {}): HierarchyNode[] {
         const camera = this.getCamera();
         // Only include camera in hierarchy if it's serializable (scene camera is not)
         const cameraChildren =
@@ -115,7 +155,7 @@ export class Scene {
 
         // Deduplicate elements by UUID to prevent showing the same element twice
         // in the hierarchy (can happen from race conditions or double-adds)
-        const seenUUIDs = new Set();
+        const seenUUIDs = new Set<string>();
         const deduplicatedElements = this.elements.filter(e => {
             if (!e.hasBody()) return false;
             const uuid = e.getBody().uuid;
@@ -135,7 +175,7 @@ export class Scene {
         ];
     }
 
-    remove(body) {
+    remove(body: Object3D): void {
         this.scene.remove(body);
         this.elementsVersion++;
         Universe.remove(body.uuid);
@@ -147,7 +187,7 @@ export class Scene {
         }
     }
 
-    setClearColor(value, alpha = 1.0) {
+    setClearColor(value: Color | string | number, alpha = 1.0): void {
         if (this.renderer) {
             this.clearColor = value;
             this.alpha = alpha;
@@ -155,62 +195,67 @@ export class Scene {
         }
     }
 
-    setShadowType = (type = DEFAULT_SHADOWTYPE) => {
+    setShadowType = (type: string = DEFAULT_SHADOWTYPE): void => {
         if (Object.keys(SHADOW_TYPES).includes(type)) {
             this.shadowType = mapShadowTypeToShadowMap(type);
             this.setRendererShadowMap();
         }
     };
 
-    setRendererOutputEncoding = (encoding = DEFAULT_OUTPUT_ENCODING) => {
-        if (Object.keys(OUTPUT_ENCODINGS).includes(encoding)) {
-            this.renderer.outputEncoding = OUTPUT_ENCODINGS[encoding];
+    setRendererOutputEncoding = (
+        encoding: string | TextureEncoding = DEFAULT_OUTPUT_ENCODING,
+    ): void => {
+        // TODO(ts): the default is a TextureEncoding value, not an OUTPUT_ENCODINGS key, so calling with no argument is a no-op
+        if (Object.keys(OUTPUT_ENCODINGS).includes(encoding as string)) {
+            this.renderer.outputEncoding = OUTPUT_ENCODINGS[
+                encoding as keyof typeof OUTPUT_ENCODINGS
+            ] as TextureEncoding;
         }
     };
 
-    setBackground = texture => {
+    setBackground = (texture: Texture | Color | string): void => {
         this.scene.background = typeof texture === "string" ? Images.get(texture) : texture;
     };
 
-    create(name) {
+    create(name?: string): void {
         this.createScene(name);
         this.createRenderer();
         this.attachListeners();
     }
 
-    attachListeners() {
+    attachListeners(): void {
         this.listenToResizeEvent();
         this.listenToPhysicsUpdate();
     }
 
-    detachListeners() {
+    detachListeners(): void {
         this.stopResizeListener();
         this.stopPhysicsUpdateListener();
     }
 
-    listenToPhysicsUpdate() {
+    listenToPhysicsUpdate(): void {
         Physics.addEventListener(PHYSICS_EVENTS.UPDATE, this.onPhysicsUpdate);
     }
 
-    stopPhysicsUpdateListener() {
+    stopPhysicsUpdateListener(): void {
         Physics.removeEventListener(PHYSICS_EVENTS.UPDATE, this.onPhysicsUpdate);
     }
 
-    listenToResizeEvent() {
+    listenToResizeEvent(): void {
         const win = getWindow();
         if (win) {
             win.addEventListener("resize", this.onResize);
         }
     }
 
-    stopResizeListener() {
+    stopResizeListener(): void {
         const win = getWindow();
         if (win) {
             win.removeEventListener("resize", this.onResize);
         }
     }
 
-    dispose() {
+    dispose(): void {
         // destroy renderer, release its WebGL context and drop its canvas
         this.renderer.dispose();
         if (typeof this.renderer.forceContextLoss === "function") {
@@ -228,7 +273,7 @@ export class Scene {
         }
     }
 
-    createCamera(camera) {
+    createCamera(camera: Camera): void {
         this.camera = camera;
         // Enable layer 1 so camera can see editor-only objects (helpers, grid)
         // Layer 2 (gizmos) stays disabled here: renderGizmoLayer() sets the mask to
@@ -239,25 +284,25 @@ export class Scene {
         }
     }
 
-    getDOMElement() {
+    getDOMElement(): HTMLCanvasElement | undefined {
         if (this.renderer) {
             return this.renderer.domElement;
         }
     }
 
-    getCamera() {
+    getCamera(): Camera {
         return this.camera;
     }
 
-    getCameraBody() {
+    getCameraBody(): any {
         return this.camera.getBody();
     }
 
-    getRenderer() {
+    getRenderer(): WebGLRenderer {
         return this.renderer;
     }
 
-    removeExistingRendererElements() {
+    removeExistingRendererElements(): void {
         Object.keys(this.rendererElements).forEach(k => {
             const element = document.body.querySelector(`#${k}`);
 
@@ -267,7 +312,7 @@ export class Scene {
         });
     }
 
-    removeRendererElement(domElement) {
+    removeRendererElement(domElement: HTMLElement): void {
         if (!domElement) return;
 
         if (typeof domElement.remove === "function") {
@@ -279,23 +324,23 @@ export class Scene {
         delete this.rendererElements[domElement.id];
     }
 
-    storeRenderer(rendererElement) {
+    storeRenderer(rendererElement: HTMLElement): string {
         const id = `renderer_${generateUUID()}`;
         this.rendererElements[id] = rendererElement;
 
         return id;
     }
 
-    setRendererShadowMap = () => {
+    setRendererShadowMap = (): void => {
         this.renderer.shadowMap.enabled = true;
         this.renderer.shadowMap.type = this.shadowType;
         this.renderer.sortObjects = false;
     };
 
-    createRenderer() {
+    createRenderer(): void {
         const { shadows, shadowType = DEFAULT_SHADOWTYPE } = Config.lights();
         const { alpha = true, antialias = true, w, h } = Config.screen();
-        let container = Config.container();
+        const container = Config.container();
 
         this.renderer = new WebGLRenderer({
             alpha,
@@ -324,19 +369,22 @@ export class Scene {
         }
     }
 
-    setRendererToneMapping(toneMapping = LinearToneMapping, toneMappingExposure = 1) {
+    setRendererToneMapping(
+        toneMapping: ToneMapping = LinearToneMapping,
+        toneMappingExposure = 1,
+    ): void {
         this.renderer.toneMapping = toneMapping;
         this.renderer.toneMappingExposure = toneMappingExposure;
     }
 
-    onResize = () => {
+    onResize = (): void => {
         if (!this.camera || !this.renderer) return;
 
         const { h, w } = Config.screen();
         this.resize(w, h);
     };
 
-    resize(width, height) {
+    resize(width: number, height: number): void {
         if (!width || !height) return;
 
         const ratio = width / height;
@@ -346,7 +394,7 @@ export class Scene {
         this.renderer.setSize(width, height);
     }
 
-    render() {
+    render(_dt?: number): void {
         this.renderer.setClearColor(this.clearColor, this.alpha);
         this.renderer.clear();
         this.renderer.setRenderTarget(null);
@@ -356,7 +404,7 @@ export class Scene {
     // Render gizmo layer (layer 2) on top of everything.
     // Called after main render or post-processing to ensure gizmos are always visible
     // regardless of sky, post-processing, or sortObjects setting.
-    renderGizmoLayer() {
+    renderGizmoLayer(): void {
         if (!this.renderer || !this.camera || !this.gizmoScene) return;
         if (!this.gizmoScene.children.some(child => child.visible === true)) return;
 
@@ -382,7 +430,7 @@ export class Scene {
 
     // Toggle editor helpers visibility (layer 1: grid, light helpers, camera helpers)
     // Does NOT affect gizmos (layer 2) which are always visible
-    setHelpersVisible(visible) {
+    setHelpersVisible(visible: boolean): void {
         if (!this.camera || !this.camera.getBody()) return;
 
         const cameraBody = this.camera.getBody();
@@ -394,11 +442,11 @@ export class Scene {
         this.helpersVisible = visible;
     }
 
-    getHelpersVisible() {
+    getHelpersVisible(): boolean {
         return this.helpersVisible !== false;
     }
 
-    setFog(color, density) {
+    setFog(color: string, density: number): void {
         this.scene.fog = new FogExp2(color, density);
         Config.setConfig({
             fog: {
@@ -409,19 +457,19 @@ export class Scene {
         });
     }
 
-    update(dt) {
+    update(dt: number): void {
         Universe.update(dt);
 
         this.getCamera().update(dt);
     }
 
-    onPhysicsUpdate = ({ dt }) => {
+    onPhysicsUpdate = ({ dt }: { dt?: number; [key: string]: any }): void => {
         Universe.onPhysicsUpdate(dt);
         this.getCamera().onPhysicsUpdate(dt);
         Controls.onPhysicsUpdate(dt);
     };
 
-    toJSON(_parseJSON = false) {
+    toJSON(_parseJSON = false): SceneJSON {
         return {
             name: this.getName(),
             uuid: this.uuid(),

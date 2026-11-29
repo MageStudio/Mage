@@ -18,7 +18,7 @@ const FORM_TAGS = ["INPUT", "TEXTAREA", "SELECT"];
 
 // Keys typed into form fields (for example HUD inputs) are not game input.
 // jsdom has no `isContentEditable`, so look at the attribute instead.
-export const isEditableTarget = target => {
+export const isEditableTarget = (target: any): boolean => {
     if (!target || typeof target.closest !== "function") {
         return false;
     }
@@ -31,7 +31,16 @@ export const isEditableTarget = target => {
     return Boolean(editable) && editable.getAttribute("contenteditable") !== "false";
 };
 
+export interface KeyboardOptions {
+    combos?: string[];
+}
+
 export default class Keyboard extends Pausable() {
+    declare combos: string[];
+    declare pressedKeys: Set<string>;
+    declare keysDown: Map<string, string>;
+    declare enabled: boolean;
+
     constructor() {
         super();
 
@@ -43,7 +52,7 @@ export default class Keyboard extends Pausable() {
         this.enabled = false;
     }
 
-    listenTo(combos = []) {
+    listenTo(combos: string[] = []): void {
         if (this.enabled) {
             if (!(combos instanceof Array) || !combos.length) {
                 console.warn(KEYBOARD_COMBO_IS_INVALID);
@@ -54,14 +63,14 @@ export default class Keyboard extends Pausable() {
         }
     }
 
-    handleCombo = event => {
+    handleCombo = (event: KeyboardEvent): void => {
         this.dispatchEvent({
             type: KEY_COMBO,
             event,
         });
     };
 
-    handleKeydown = event => {
+    handleKeydown = (event: KeyboardEvent): void => {
         if (isEditableTarget(event.target)) {
             return;
         }
@@ -74,7 +83,7 @@ export default class Keyboard extends Pausable() {
         });
     };
 
-    handleKeyup = event => {
+    handleKeyup = (event: KeyboardEvent): void => {
         if (isEditableTarget(event.target)) {
             return;
         }
@@ -87,7 +96,7 @@ export default class Keyboard extends Pausable() {
         });
     };
 
-    handleKeypress = event => {
+    handleKeypress = (event: KeyboardEvent): void => {
         if (isEditableTarget(event.target)) {
             return;
         }
@@ -98,7 +107,7 @@ export default class Keyboard extends Pausable() {
         });
     };
 
-    enable(options = {}) {
+    enable(options: KeyboardOptions = {}): void {
         this.enabled = true;
 
         if (options.combos) {
@@ -110,7 +119,7 @@ export default class Keyboard extends Pausable() {
         window.addEventListener(KEY_PRESS.toLowerCase(), this.handleKeypress);
     }
 
-    disable() {
+    disable(): void {
         this.enabled = false;
         this.pressedKeys.clear();
         this.keysDown.clear();
@@ -121,7 +130,7 @@ export default class Keyboard extends Pausable() {
         window.removeEventListener(KEY_PRESS.toLowerCase(), this.handleKeypress);
     }
 
-    isPressed(key) {
+    isPressed(key: string): boolean {
         return this.pressedKeys.has(key.toLowerCase());
     }
 }

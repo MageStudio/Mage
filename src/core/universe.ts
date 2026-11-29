@@ -1,11 +1,23 @@
+import type Entity from "../entities/Entity";
+
+export type UniverseCallback<T = unknown> = (element: Entity, uuid: string) => T;
+
+export interface UniverseJSON {
+    elements: any[];
+}
+
 export class Universe {
+    declare reality: Record<string, Entity>;
+    declare nameIndex: Record<string, string[]>;
+    declare worker: any;
+
     constructor() {
         this.reality = {}; // uuid -> element (primary storage)
         this.nameIndex = {}; // name -> uuid[] (reverse index for name lookups)
         this.worker = undefined;
     }
 
-    get(id) {
+    get(id: string): Entity | undefined {
         // Primary: lookup by UUID
         if (this.reality[id]) {
             return this.reality[id];
@@ -14,18 +26,18 @@ export class Universe {
         return this.getByName(id);
     }
 
-    getByName(name) {
+    getByName(name: string): Entity | undefined {
         const uuids = this.nameIndex[name];
         if (uuids && uuids.length > 0) {
             return this.reality[uuids[0]];
         }
     }
 
-    getByUUID(uuid) {
+    getByUUID(uuid: string): Entity | undefined {
         return this.reality[uuid];
     }
 
-    find(element) {
+    find(element: any): Entity | undefined {
         if (!element) return;
 
         // Traverse up the THREE.js parent chain to find the closest Mage entity.
@@ -34,7 +46,7 @@ export class Universe {
         let current = element;
         while (current) {
             // Check if any entity's body IS this object directly
-            let found;
+            let found: Entity;
             this.forEach(el => {
                 if (!found && el.hasBody() && el.getBody() === current) {
                     found = el;
@@ -47,7 +59,7 @@ export class Universe {
         }
 
         // Fallback: use the original has() check for edge cases
-        let fallback;
+        let fallback: Entity;
         this.forEach(el => {
             if (el.has(element) && !fallback) {
                 fallback = el;
@@ -57,8 +69,8 @@ export class Universe {
         return fallback;
     }
 
-    getByTag(tagName) {
-        const elements = [];
+    getByTag(tagName: string): Entity[] {
+        const elements: Entity[] = [];
         this.forEach(element => {
             if (element.hasTag(tagName)) {
                 elements.push(element);
@@ -68,7 +80,7 @@ export class Universe {
         return elements;
     }
 
-    set(uuid, element) {
+    set(uuid: string, element: Entity): void {
         this.reality[uuid] = element;
 
         // Maintain name index
@@ -83,12 +95,12 @@ export class Universe {
         }
     }
 
-    reset = () => {
+    reset = (): void => {
         this.reality = {};
         this.nameIndex = {};
     };
 
-    updateNameIndex(uuid, oldName, newName) {
+    updateNameIndex(uuid: string, oldName?: string, newName?: string): void {
         // Remove from old name's list
         if (oldName && this.nameIndex[oldName]) {
             this.nameIndex[oldName] = this.nameIndex[oldName].filter(u => u !== uuid);
@@ -108,16 +120,16 @@ export class Universe {
     }
 
     // @deprecated - indexing is now handled inside set()
-    storeUUIDToElementNameReference(_uuid, _name) {
+    storeUUIDToElementNameReference(_uuid?: string, _name?: string): void {
         // no-op: set() handles name indexing
     }
 
     // @deprecated - use updateNameIndex() instead
-    replaceUUIDToElementNameReference(_uuid, _newName) {
+    replaceUUIDToElementNameReference(_uuid?: string, _newName?: string): void {
         // no-op: use updateNameIndex() instead
     }
 
-    remove(uuid) {
+    remove(uuid: string): void {
         const element = this.reality[uuid];
         if (element) {
             const name = element.getName ? element.getName() : undefined;
@@ -131,11 +143,11 @@ export class Universe {
         delete this.reality[uuid];
     }
 
-    forEach = callback => {
+    forEach = (callback: UniverseCallback): void => {
         Object.keys(this.reality).forEach(k => callback(this.reality[k], k));
     };
 
-    forEachAsync = callback => {
+    forEachAsync = (callback: UniverseCallback): Promise<unknown> => {
         const keys = Object.keys(this.reality);
 
         return new Promise(resolve => {
@@ -143,30 +155,31 @@ export class Universe {
         });
     };
 
-    update(dt) {
+    update(dt: number): void {
         Object.keys(this.reality).forEach(k => this.reality[k].update(dt));
     }
 
-    onPhysicsUpdate(dt) {
+    onPhysicsUpdate(dt: number): void {
         Object.keys(this.reality).forEach(k => this.reality[k].onPhysicsUpdate(dt));
     }
 
-    onPause() {
+    onPause(): void {
         Object.keys(this.reality).forEach(k => this.reality[k].onPause());
     }
 
-    onResume() {
+    onResume(): void {
         Object.keys(this.reality).forEach(k => this.reality[k].onResume());
     }
 
-    bigfreeze = () => {
+    bigfreeze = (): void => {
         this.forEach(o => {
+            // eslint-disable-next-line @typescript-eslint/no-unused-expressions
             o && o.dispose && o.dispose();
         });
         this.reset();
     };
 
-    toJSON(parseJSON = false) {
+    toJSON(parseJSON = false): UniverseJSON {
         const elements = Object.keys(this.reality)
             .map(k => this.get(k))
             .filter(

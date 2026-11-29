@@ -3,6 +3,11 @@ import Assets from "./Assets";
 import config from "./config";
 import { getWindow } from "./window";
 
+export interface ExportOptions {
+    config?: boolean;
+    assets?: boolean;
+}
+
 export class Exporter {
     // static exportLevels(level) {
     // return {
@@ -13,7 +18,7 @@ export class Exporter {
     //     return level.toJSON();
     // }
 
-    static downloadFile(fileName, content, contentType = "application/json") {
+    static downloadFile(fileName: string, content: string, contentType = "application/json"): void {
         const file = new Blob([content], { type: contentType });
         const a = document.createElement("a");
 
@@ -22,7 +27,7 @@ export class Exporter {
         a.click();
     }
 
-    static export(options = {}) {
+    static export(options: ExportOptions = {}): void {
         if (getWindow()) {
             // only exporting the current level, each level needs to be instantiated to export it
             const level = GameRunner.getCurrentLevel();

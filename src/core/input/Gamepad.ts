@@ -15,9 +15,22 @@ export const AXIS_CHANGE_EVENT = "axisChange";
 export const BUTTON_PRESSED_EVENT = "gamepadButtonPressed";
 export const BUTTON_RELEASED_EVENT = "gamepadButtonReleased";
 
-export const isValidGamepad = gamepad => !!gamepad;
+export interface ParsedButton {
+    pressed: boolean;
+    value: number;
+    index: number;
+    key: string | null;
+}
 
-export const getConnectedGamepads = () => {
+export interface PressedButton {
+    gamepadIndex: string;
+    buttonIndex: number;
+    gamepad: any;
+}
+
+export const isValidGamepad = (gamepad: any): boolean => !!gamepad;
+
+export const getConnectedGamepads = (): any[] => {
     // No navigator on Node < 21, in workers or during SSR.
     if (typeof navigator === "undefined") return [];
 
@@ -29,8 +42,8 @@ export const getConnectedGamepads = () => {
 
     if (Array.isArray(list)) return list;
 
-    let gamepads = [];
-    for (let gamepad of navigator.getGamepads()) {
+    const gamepads = [];
+    for (const gamepad of navigator.getGamepads()) {
         if (isValidGamepad(gamepad)) {
             gamepads.push(gamepad);
         }
@@ -39,10 +52,11 @@ export const getConnectedGamepads = () => {
     return gamepads;
 };
 
-export const mapButtonIndexToKey = (gamepad, index) =>
+export const mapButtonIndexToKey = (gamepad: any, index?: number): string | null =>
     (GAMEPAD_BUTTON_MAPPINGS[gamepad.id] || GAMEPAD_BUTTON_MAPPINGS[STANDARD])[index];
 
-export const parseButton = (button, index) => {
+// TODO(ts): parseButton calls mapButtonIndexToKey(index) without the gamepad, so `key` is always undefined.
+export const parseButton = (button: any, index: number): ParsedButton => {
     if (typeof button === "number") {
         return {
             pressed: button === 1.0,
@@ -61,22 +75,25 @@ export const parseButton = (button, index) => {
 };
 
 export default class Gamepad extends Pausable() {
+    declare enabled: boolean;
+    declare gamepads: Record<string, any>;
+
     constructor() {
         super();
         this.enabled = false;
         this.gamepads = {};
     }
 
-    reset() {
+    reset(): void {
         this.enabled = false;
         this.gamepads = {};
     }
 
-    isEnabled() {
+    isEnabled(): boolean {
         return this.enabled;
     }
 
-    enable() {
+    enable(_options?: any): void {
         if (Features.isFeatureSupported(FEATURES.GAMEPADAPI)) {
             this.enabled = true;
             window.addEventListener(WINDOW_GAMEPAD_CONNECTED_EVENT, this.onGamepadConnected);
@@ -84,19 +101,19 @@ export default class Gamepad extends Pausable() {
         }
     }
 
-    disable() {
+    disable(): void {
         this.reset();
         window.removeEventListener(WINDOW_GAMEPAD_CONNECTED_EVENT, this.onGamepadConnected);
         window.removeEventListener(WINDOW_GAMEPAD_DISCONNECTED_EVENT, this.onGamepadDisconnected);
     }
 
-    getConnectedGamepads() {
+    getConnectedGamepads(): Record<string, any> {
         return this.gamepads;
     }
 
     // Returns [{ gamepadIndex, buttonIndex, gamepad }] for every button currently pressed.
-    getPressedButtons() {
-        const pressed = [];
+    getPressedButtons(): PressedButton[] {
+        const pressed: PressedButton[] = [];
 
         Object.keys(this.gamepads).forEach(gamepadIndex => {
             const gamepad = this.gamepads[gamepadIndex];
@@ -112,7 +129,7 @@ export default class Gamepad extends Pausable() {
     }
 
     // Dispatches BUTTON_RELEASED_EVENT for each snapshotted button that is no longer pressed.
-    dispatchMissedReleases(snapshot = []) {
+    dispatchMissedReleases(snapshot: PressedButton[] = []): void {
         this.updateGamepads();
 
         snapshot.forEach(({ gamepadIndex, buttonIndex, gamepad: previousGamepad }) => {
@@ -147,14 +164,14 @@ export default class Gamepad extends Pausable() {
             return acc;
         }, {});
 
-    onGamepadConnected = e => {
+    onGamepadConnected = (e: any): void => {
         this.addGamepad(e.gamepad);
         this.dispatchEvent({
             type: GAMEPAD_CONNECTED_EVENT,
             gamepad: e.gamepad,
         });
     };
-    onGamepadDisconnected = e => {
+    onGamepadDisconnected = (e: any): void => {
         this.removeGamepad(e.gamepad);
         this.dispatchEvent({
             type: GAMEPAD_DISCONNECTED_EVENT,
@@ -162,20 +179,20 @@ export default class Gamepad extends Pausable() {
         });
     };
 
-    addGamepad(gamepad) {
+    addGamepad(gamepad: any): void {
         this.gamepads[gamepad.index] = gamepad;
     }
-    removeGamepad(gamepad) {
+    removeGamepad(gamepad: any): void {
         delete this.gamepads[gamepad.index];
     }
-    updateGamepadWithIndex(index, gamepad) {
+    updateGamepadWithIndex(index: number | string, gamepad: any): void {
         this.gamepads[index] = gamepad;
     }
-    hasGamepadWithIndex(index) {
+    hasGamepadWithIndex(index: number | string): boolean {
         return !!(index in this.gamepads);
     }
 
-    evaluateGamepads = previousGamepads => {
+    evaluateGamepads = (previousGamepads: Record<string, any>): void => {
         Object.keys(this.gamepads).forEach(index => {
             const gamepad = this.gamepads[index];
             const { buttons: previousButtons } = previousGamepads[index];
@@ -185,7 +202,7 @@ export default class Gamepad extends Pausable() {
         });
     };
 
-    evaluateButtonsChange = (previousButtons, gamepad) => {
+    evaluateButtonsChange = (previousButtons: any[], gamepad: any): void => {
         gamepad.buttons.forEach((button, index) => {
             const current = parseButton(button, index);
             const previous = parseButton(previousButtons[index], index);
@@ -206,14 +223,15 @@ export default class Gamepad extends Pausable() {
         });
     };
 
-    evaluateAxesChange = gamepad => {
-        const toFloat = (number, fixed) => parseFloat(number.toFixed(fixed));
+    evaluateAxesChange = (gamepad: any): void => {
+        const toFloat = (number: number, fixed: number): number =>
+            parseFloat(number.toFixed(fixed));
         let joystick = 0;
         const axes = gamepad.axes;
 
         for (let i = 0; i < axes.length; i += 2) {
-            let x = toFloat(axes[i], 2);
-            let y = toFloat(axes[i + 1], 2);
+            const x = toFloat(axes[i], 2);
+            const y = toFloat(axes[i + 1], 2);
 
             this.dispatchEvent({
                 type: AXIS_CHANGE_EVENT,
@@ -226,7 +244,7 @@ export default class Gamepad extends Pausable() {
         }
     };
 
-    updateGamepads() {
+    updateGamepads(): void {
         getConnectedGamepads()
             .filter(isValidGamepad)
             .forEach(gamepad => {
@@ -238,7 +256,7 @@ export default class Gamepad extends Pausable() {
             });
     }
 
-    update() {
+    update(): void {
         if (this.enabled) {
             const previous = { ...this.gamepads };
             this.updateGamepads();
