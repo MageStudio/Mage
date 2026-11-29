@@ -62,7 +62,10 @@ export const addPlayer = data => {
     world.addElement({ uuid, body, type: TYPES.PLAYER, state: DEFAULT_RIGIDBODY_STATE });
 };
 
-export const handlePlayerUpdate = ({ body, uuid, state = DEFAULT_RIGIDBODY_STATE }, dt) => {
+export const handlePlayerUpdate = (
+    { body, uuid, state = DEFAULT_RIGIDBODY_STATE }: { body: any; uuid: string; state?: any },
+    dt: number,
+) => {
     const { movement, cameraDirection, jump, jumpSpeed, speed: moveSpeed } = state;
 
     const motionState = body.getMotionState();

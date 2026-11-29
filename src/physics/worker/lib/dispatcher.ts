@@ -1,11 +1,17 @@
 import { PHYSICS_EVENTS } from "../../messages";
 
 export class Dispatcher {
-    sendPhysicsUpdate = dt => postMessage({ event: PHYSICS_EVENTS.UPDATE, dt });
+    sendPhysicsUpdate = (dt: number) => postMessage({ event: PHYSICS_EVENTS.UPDATE, dt });
     sendReadyEvent = () => postMessage({ event: PHYSICS_EVENTS.READY });
     sendTerminateEvent = () => postMessage({ event: PHYSICS_EVENTS.TERMINATE });
 
-    sendBodyUpdate = (uuid, position, rotation, dt, extraData) =>
+    sendBodyUpdate = (
+        uuid: string,
+        position: any,
+        rotation: any,
+        dt: number,
+        extraData?: Record<string, any>,
+    ) =>
         postMessage({
             event: PHYSICS_EVENTS.ELEMENT.UPDATE,
             uuid,
@@ -15,7 +21,7 @@ export class Dispatcher {
             dt,
         });
 
-    sendDispatchEvent = (uuid, eventName, eventData) =>
+    sendDispatchEvent = (uuid: string, eventName: string, eventData: any) =>
         postMessage({
             event: PHYSICS_EVENTS.DISPATCH,
             uuid,
@@ -23,7 +29,7 @@ export class Dispatcher {
             eventData,
         });
 
-    sendElementDisposed = ({ uuid }) =>
+    sendElementDisposed = ({ uuid }: { uuid: string }) =>
         postMessage({
             event: PHYSICS_EVENTS.ELEMENT.DISPOSE,
             uuid,

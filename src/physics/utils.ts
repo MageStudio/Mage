@@ -93,7 +93,7 @@ export const extractBiggestBoundingSphere = body => {
     )[0];
 };
 
-export const parseBoundingBoxSize = (boundingBox = {}) => {
+export const parseBoundingBoxSize = (boundingBox: any = {}) => {
     try {
         const size = new Vector3();
         boundingBox.getSize(size);
@@ -317,7 +317,7 @@ export const mapColliderTypeToDescription = (colliderType = COLLIDER_TYPES.BOX) 
 export const iterateGeometries = (function () {
     const inverse = new Matrix4();
 
-    return function (root, { includeInvisible }, cb) {
+    return function (root, { includeInvisible }: { includeInvisible?: boolean }, cb) {
         const scale = new Vector3();
 
         inverse.getInverse(root.matrixWorld);

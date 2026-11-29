@@ -10,6 +10,19 @@ import { AVAILABLE_CONTROLS, CONTROLS } from "./constants";
 import Universe from "../core/universe";
 import Config from "../core/config";
 import Physics from "../physics";
+import type { FirstPersonControlOptions } from "./FirstPersonControl";
+import type { ThirdPersonControlOptions } from "./ThirdPersonControl";
+
+// TODO(ts): Orbit.js/Transform.js are untyped third-party JS; control instances are loosely typed.
+export type ControlInstance = any;
+
+export interface ControlsMap {
+    [key: string]: ControlInstance;
+}
+
+export interface OrbitControlsOptions {
+    target?: Vector3;
+}
 
 export const THREEJS_CONTROL_EVENTS = {
     CHANGE: "change",
@@ -26,6 +39,8 @@ export const CONTROL_EVENTS = {
 };
 
 export class Controls extends EventDispatcher {
+    declare controls: ControlsMap;
+
     constructor() {
         super();
         this.controls = {
@@ -37,45 +52,47 @@ export class Controls extends EventDispatcher {
         };
     }
 
-    disposePreviousControls(controls = []) {
+    disposePreviousControls(controls: string[] = []): void {
         controls.forEach(this.disposeSingleControls.bind(this));
     }
 
-    disposeSingleControls = control => {
+    disposeSingleControls = (control: string): void => {
         if (this.controls[control] && this.controls[control].dispose) {
             this.controls[control].dispose();
             delete this.controls[control];
         }
     };
 
-    dispose() {
+    dispose(): void {
         AVAILABLE_CONTROLS.forEach(this.disposeSingleControls.bind(this));
     }
 
-    getControl(control) {
+    getControl(control?: string): ControlInstance | undefined {
         if (control && this.controls[control]) {
             return this.controls[control];
         }
     }
 
-    onPhysicsUpdate(dt) {
+    onPhysicsUpdate(dt: number): void {
         Object.keys(this.controls).forEach(control => {
+            // eslint-disable-next-line @typescript-eslint/no-unused-expressions
             this.controls[control] && this.controls[control].physicsUpdate(dt);
         });
     }
 
-    update(dt) {
+    update(dt: number): void {
         Object.keys(this.controls).forEach(control => {
+            // eslint-disable-next-line @typescript-eslint/no-unused-expressions
             this.controls[control] && this.controls[control].update(dt);
         });
     }
 
-    setOrbitControl(options) {
+    setOrbitControl(options?: OrbitControlsOptions): ControlInstance {
         console.warn(DEPRECATIONS.SET_ORBIT_CONTROL);
         return this.setOrbitControls(options);
     }
 
-    setOrbitControls({ target = new Vector3() } = {}) {
+    setOrbitControls({ target = new Vector3() }: OrbitControlsOptions = {}): ControlInstance {
         this.disposePreviousControls([CONTROLS.FPS, CONTROLS.FLY, CONTROLS.TPS]);
         this.controls[CONTROLS.ORBIT] = new Orbit(Scene.getCameraBody(), Scene.getDOMElement());
         this.controls[CONTROLS.ORBIT].init();
@@ -84,12 +101,13 @@ export class Controls extends EventDispatcher {
         return this.controls[CONTROLS.ORBIT];
     }
 
-    setTransformControl(options) {
+    setTransformControl(options?: unknown): ControlInstance {
         console.warn(DEPRECATIONS.SET_TRANSFORM_CONTROL);
         return this.setTransformControls(options);
     }
 
-    setTransformControls() {
+    // TODO(ts): setTransformControl forwards an options argument that setTransformControls ignores.
+    setTransformControls(_options?: unknown): ControlInstance {
         const control = new Transform(Scene.getCameraBody(), Scene.getDOMElement());
         control.init();
         control.addEventListener(THREEJS_CONTROL_EVENTS.CHANGE, () => {
@@ -106,7 +124,7 @@ export class Controls extends EventDispatcher {
             });
             Scene.render.call(Scene);
         });
-        control.addEventListener(THREEJS_CONTROL_EVENTS.DRAGGING_CHANGE, event => {
+        control.addEventListener(THREEJS_CONTROL_EVENTS.DRAGGING_CHANGE, (event: any) => {
             this.dispatchEvent({
                 type: CONTROL_EVENTS.TRANSFORM.DRAGGING_CHANGE,
                 element: Universe.find(control.object),
@@ -129,12 +147,12 @@ export class Controls extends EventDispatcher {
         return this.controls[CONTROLS.TRANSFORM];
     }
 
-    setFirstPersonControl(options) {
+    setFirstPersonControl(options?: FirstPersonControlOptions): ControlInstance {
         console.warn(DEPRECATIONS.SET_FIRST_PERSON_CONTROL);
         return this.setFirstPersonControls(options);
     }
 
-    setFirstPersonControls(options) {
+    setFirstPersonControls(options?: FirstPersonControlOptions): ControlInstance {
         this.disposePreviousControls([CONTROLS.TPS, CONTROLS.FLY, CONTROLS.ORBIT]);
         this.controls[CONTROLS.FPS] = new FirstPersonControl(
             Scene.getCamera(),
@@ -146,7 +164,7 @@ export class Controls extends EventDispatcher {
         return this.controls[CONTROLS.FPS];
     }
 
-    async setThirdPersonControls(options) {
+    async setThirdPersonControls(options: ThirdPersonControlOptions): Promise<ControlInstance> {
         this.disposePreviousControls([CONTROLS.FPS, CONTROLS.FLY, CONTROLS.ORBIT]);
 
         // Ensure the global physics system is initialised when the control
@@ -164,11 +182,12 @@ export class Controls extends EventDispatcher {
             // so the hasElement check doesn't incorrectly skip
             // elements whose worker message was silently dropped.
             Universe.forEach(element => {
-                if (element._physicsEnabled) {
+                // TODO(ts): _physicsEnabled/getPhysicsOptions are not declared on Entity.
+                if ((element as any)._physicsEnabled) {
                     if (Physics.hasElement(element)) {
                         Physics.removeElement(element);
                     }
-                    Physics.add(element, element.getPhysicsOptions());
+                    Physics.add(element, (element as any).getPhysicsOptions());
                 }
             });
         }
@@ -183,12 +202,13 @@ export class Controls extends EventDispatcher {
         return this.controls[CONTROLS.TPS];
     }
 
-    setFlyControl(options) {
+    setFlyControl(options?: unknown): ControlInstance {
         console.warn(DEPRECATIONS.SET_FLY_CONTROL);
         return this.setFlyControls(options);
     }
 
-    setFlyControls() {
+    // TODO(ts): setFlyControl forwards an options argument that setFlyControls ignores.
+    setFlyControls(_options?: unknown): ControlInstance {
         this.controls[CONTROLS.FLY] = new FlyControl(Scene.getCameraBody(), Scene.getDOMElement());
         this.controls[CONTROLS.FLY].init();
 

@@ -605,8 +605,8 @@ export const handleElementUpdate = (
         const transform = new Ammo.btTransform();
 
         motionState.getWorldTransform(transform);
-        let origin = transform.getOrigin();
-        let rotation = transform.getRotation();
+        const origin = transform.getOrigin();
+        const rotation = transform.getRotation();
 
         dispatcher.sendBodyUpdate(uuid, origin, rotation, dt);
         Ammo.destroy(transform);

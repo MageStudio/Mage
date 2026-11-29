@@ -4,8 +4,38 @@
 
 import { Quaternion, Vector3, EventDispatcher } from "three";
 
+export interface FlyControlMoveState {
+    up: number;
+    down: number;
+    left: number;
+    right: number;
+    forward: number;
+    back: number;
+    pitchUp: number;
+    pitchDown: number;
+    yawLeft: number;
+    yawRight: number;
+    rollLeft: number;
+    rollRight: number;
+}
+
 export default class FlyControl extends EventDispatcher {
-    constructor(object, domElement) {
+    // TODO(ts): falls back to document, so it is loosely typed.
+    declare domElement: any;
+    // TODO(ts): object is an engine entity (camera body); typed loosely.
+    declare object: any;
+    declare movementSpeed: number;
+    declare movementSpeedMultiplier: number;
+    declare rollSpeed: number;
+    declare dragToLook: boolean;
+    declare autoForward: boolean;
+    declare tmpQuaternion: Quaternion;
+    declare mouseStatus: number;
+    declare moveState: FlyControlMoveState;
+    declare moveVector: Vector3;
+    declare rotationVector: Vector3;
+
+    constructor(object: any, domElement?: HTMLElement | null) {
         super();
 
         this.domElement = domElement || document;
