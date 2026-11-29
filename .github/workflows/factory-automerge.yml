@@ -192,8 +192,15 @@ jobs:
                 # and the picker only promotes dependants once those issues are CLOSED: close them here.
                 for i in $(jq -r '[(.body // "") | scan("(?i)(?:closes|fixes|resolves) #([0-9]+)") | .[0]] | join(" ")' <<<"$pr"); do
                   if [ "$(gh api "repos/$REPO/issues/$i" --jq .state 2>/dev/null)" = open ]; then
-                    gh api -X PATCH "repos/$REPO/issues/$i" -f state=closed -f state_reason=completed >/dev/null &&
+                    # GitHub may close the issue itself at the same moment, which makes this call fail
+                    # (HTTP 422). A failed close is never a failed step: re-read the issue, report, go on.
+                    if close_err=$(gh api -X PATCH "repos/$REPO/issues/$i" -f state=closed -f state_reason=completed 2>&1 >/dev/null); then
                       echo "#$n: closed issue #$i"
+                    elif [ "$(gh api "repos/$REPO/issues/$i" --jq .state 2>/dev/null || true)" = closed ]; then
+                      echo "#$n: issue #$i was already closed"
+                    else
+                      echo "::warning::#$n: merged, but could not close issue #$i: ${close_err//$'\n'/ }"
+                    fi
                   fi
                 done
                 ;;
