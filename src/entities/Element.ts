@@ -1,6 +1,15 @@
 import { Mesh, RepeatWrapping, Raycaster, Color, Vector3, sRGBEncoding } from "three";
+import type { AnimationAction, Box3, Material, Object3D, Side, Sphere, Vector2 } from "three";
 
 import Entity from "../entities/Entity";
+import type {
+    EntityOptions,
+    EntityJSON,
+    SetBodyOptions,
+    Vector3Like,
+    QuaternionLike,
+} from "../entities/Entity";
+import type { TweenOptions } from "../lib/easing";
 import { ENTITY_TYPES, ENTITY_EVENTS } from "../entities/constants";
 
 import {
@@ -14,6 +23,7 @@ import {
 } from "../lib/messages";
 import Images from "../images/Images";
 import AnimationHandler from "./animations/AnimationHandler";
+import type { AnimationId, PlayAnimationOptions } from "./animations/AnimationHandler";
 import Config from "../core/config";
 import Scene from "../core/Scene";
 import {
@@ -57,14 +67,118 @@ import { populateMap, serializeMap } from "../lib/map";
 
 const COLLIDER_TAG = "collider";
 const DEFAULT_COLLIDER_OFFSET = { x: 0, y: 0, z: 0 };
-const DEFAULT_PHYSICS_OPTIONS = {
+// Options accepted by every Element. Mesh primitives (Box, Sphere...) pass their geometry
+// arguments through here too; material options are forwarded to the THREE material.
+export interface ElementOptions extends EntityOptions {
+    geometry?: any;
+    material?: any;
+    body?: Object3D;
+    // false skips the light/shadow setup done when the body is created
+    shadowsEnabled?: boolean;
+    // false keeps the body out of the Universe lookup
+    addUniverse?: boolean;
+}
+
+export interface PhysicsOptions {
+    applyPhysicsUpdate?: boolean;
+    mass?: number;
+    colliderType?: string;
+    collisionVariant?: string;
+    [key: string]: any;
+}
+
+export interface EnablePhysicsOptions extends PhysicsOptions {
+    // record the intent only; Physics.realizeSubtree builds the body later (used on import)
+    deferPhysics?: boolean;
+}
+
+export interface ColliderSize {
+    width?: number;
+    height?: number;
+    length?: number;
+    radius?: number;
+}
+
+export interface CollisionHull {
+    points: number[];
+}
+
+export interface RayColliderVector {
+    type: string;
+    vector: Vector3;
+}
+
+export interface RayColliderOptions {
+    near?: number;
+    far?: number;
+    debug?: boolean;
+    offset?: Vector3Like;
+}
+
+export interface RayCollider {
+    type: string;
+    ray: Raycaster;
+    helper: any;
+    offset: { x: number; y: number; z: number };
+}
+
+export interface RayCollision {
+    collisions: { distance: number; body: any }[];
+    type: string;
+}
+
+export interface TextureOptions {
+    repeat?: { x: number; y: number };
+    offset?: { x: number; y: number };
+    wrap?: number;
+    wrapS?: number;
+    wrapT?: number;
+    assetPath?: string;
+    [key: string]: any;
+}
+
+export interface TextureRecord {
+    id: string;
+    options: TextureOptions;
+    assetPath?: string;
+}
+
+// A THREE.Color, anything THREE.Color accepts, or a plain { r, g, b } object.
+export type ColorInput = Color | string | number | { r: number; g: number; b: number };
+
+export interface SetNameOptions {
+    // dispose and re-add the body so lookups use the new name
+    replace?: boolean;
+}
+
+const DEFAULT_PHYSICS_OPTIONS: PhysicsOptions = {
     applyPhysicsUpdate: true,
     mass: 0,
     colliderType: "BOX",
 };
 
 export default class Element extends Entity {
-    constructor(options = {}) {
+    declare options: ElementOptions;
+    declare textures: Map<string, TextureRecord>;
+    declare opacity: number;
+    declare physicsOptions: PhysicsOptions;
+    declare physicsState: Map<string, any>;
+    declare colliders: RayCollider[];
+    declare collisionsEnabled: boolean;
+    declare animationHandler: AnimationHandler | undefined;
+    declare animations: any[];
+    declare geometry: any;
+    declare material: any;
+    declare boundingBox: Box3;
+    declare boundingSphere: Sphere;
+    declare armature: Object3D;
+    declare collisionVariants: Record<string, CollisionHull[]>;
+    declare _physicsEnabled: boolean;
+    declare angularVelocity: { x: number; y: number; z: number };
+    declare linearVelocity: { x: number; y: number; z: number };
+    declare materialType: string;
+
+    constructor(options: ElementOptions = {}) {
         super(options);
 
         const {
@@ -94,7 +208,7 @@ export default class Element extends Entity {
         this.setEntitySubtype(ENTITY_TYPES.MESH.SUBTYPES.DEFAULT);
     }
 
-    setBody({ body, geometry, material }) {
+    setBody({ body, geometry, material }: SetBodyOptions): void {
         if (body) {
             this.body = body;
         } else if (geometry && material) {
@@ -109,7 +223,7 @@ export default class Element extends Entity {
         }
     }
 
-    evaluateBoundingBox() {
+    evaluateBoundingBox(): void {
         if (hasGeometry(this.getBody())) {
             this.boundingBox = extractBoundingBox(this.getBody());
         } else {
@@ -117,7 +231,7 @@ export default class Element extends Entity {
         }
     }
 
-    evaluateBoundingSphere() {
+    evaluateBoundingSphere(): void {
         if (hasGeometry(this.getBody())) {
             this.boundingSphere = extractBoundingSphere(this.getBody());
         } else {
@@ -125,7 +239,7 @@ export default class Element extends Entity {
         }
     }
 
-    postBodyCreation() {
+    postBodyCreation(): void {
         const { name, shadowsEnabled = true } = this.options;
 
         this.evaluateBoundingBox();
@@ -138,8 +252,8 @@ export default class Element extends Entity {
         }
     }
 
-    getComputedColliderSize() {
-        const result = {};
+    getComputedColliderSize(): ColliderSize {
+        const result: ColliderSize = {};
 
         try {
             const body = this.getBody();
@@ -168,7 +282,7 @@ export default class Element extends Entity {
         return result;
     }
 
-    addToScene() {
+    addToScene(): void {
         const { addUniverse = true } = this.options;
 
         if (this.hasBody()) {
@@ -178,7 +292,7 @@ export default class Element extends Entity {
         }
     }
 
-    setName(name, { replace = false } = {}) {
+    setName(name: string, { replace = false }: SetNameOptions = {}): void {
         const oldName = this.name;
         super.setName(name);
 
@@ -192,12 +306,12 @@ export default class Element extends Entity {
         }
     }
 
-    toggleShadows(flag = false) {
+    toggleShadows(flag = false): void {
         if (this.isModel()) {
             this.getBody().castShadow = flag;
             this.getBody().receiveShadow = flag;
 
-            this.getBody().traverse(child => {
+            this.getBody().traverse((child: any) => {
                 child.castShadow = flag;
                 child.receiveShadow = flag;
             });
@@ -214,23 +328,23 @@ export default class Element extends Entity {
      * element.getComponent("animation").play("animationId");
      */
 
-    setArmature(armature) {
+    setArmature(armature: Object3D): void {
         this.armature = armature;
 
         Scene.add(this.armature, null, false);
     }
 
-    addAnimationHandler(animations = []) {
+    addAnimationHandler(animations: any[] = []): void {
         this.animations = animations;
         this.animationHandler = new AnimationHandler(this.getBody(), animations);
         this.addAnimationHandlerListeners();
     }
 
-    handleAnimationHandlerEvents = e => {
+    handleAnimationHandlerEvents = (e: any): void => {
         this.dispatchEvent(e);
     };
 
-    addAnimationHandlerListeners() {
+    addAnimationHandlerListeners(): void {
         this.animationHandler.addEventListener(
             ENTITY_EVENTS.ANIMATION.LOOP,
             this.handleAnimationHandlerEvents,
@@ -241,7 +355,7 @@ export default class Element extends Entity {
         );
     }
 
-    removeAnimationHandlerListeners() {
+    removeAnimationHandlerListeners(): void {
         this.animationHandler.removeEventListener(
             ENTITY_EVENTS.ANIMATION.LOOP,
             this.handleAnimationHandlerEvents,
@@ -252,15 +366,15 @@ export default class Element extends Entity {
         );
     }
 
-    hasAnimationHandler() {
+    hasAnimationHandler(): boolean {
         return !!this.animationHandler;
     }
 
-    hasAnimations() {
+    hasAnimations(): boolean {
         return !!this.animations.length;
     }
 
-    playAnimation(id, options = {}) {
+    playAnimation(id: AnimationId, options: PlayAnimationOptions = {}): void {
         if (!this.hasAnimations()) return;
 
         if (this.hasAnimationHandler()) {
@@ -270,7 +384,7 @@ export default class Element extends Entity {
         }
     }
 
-    stopAllAnimations() {
+    stopAllAnimations(): void {
         if (!this.hasAnimations()) return;
 
         if (this.hasAnimationHandler()) {
@@ -280,7 +394,7 @@ export default class Element extends Entity {
         }
     }
 
-    stopCurrentAnimation() {
+    stopCurrentAnimation(): void {
         if (!this.hasAnimations()) return;
 
         if (this.hasAnimationHandler()) {
@@ -290,7 +404,7 @@ export default class Element extends Entity {
         }
     }
 
-    getAvailableAnimations() {
+    getAvailableAnimations(): string[] {
         if (!this.hasAnimations()) return [];
 
         if (this.hasAnimationHandler()) {
@@ -311,7 +425,10 @@ export default class Element extends Entity {
      * @param {number} options.timeScale - Playback speed (1 = normal)
      * @param {boolean} options.warp - Whether to warp time scales during blend
      */
-    crossFadeTo(id, options = {}) {
+    crossFadeTo(
+        id: AnimationId,
+        options: PlayAnimationOptions = {},
+    ): AnimationAction | null | undefined {
         if (!this.hasAnimations()) return;
 
         if (this.hasAnimationHandler()) {
@@ -326,7 +443,7 @@ export default class Element extends Entity {
      * @param {string|number} [id] - Animation name or index (optional)
      * @param {number} fadeOutDuration - Duration to fade out (0 for immediate)
      */
-    stopAnimation(id, fadeOutDuration = 0) {
+    stopAnimation(id: AnimationId, fadeOutDuration = 0): void {
         if (!this.hasAnimations()) return;
 
         if (this.hasAnimationHandler()) {
@@ -347,7 +464,7 @@ export default class Element extends Entity {
      * @param {number} weight - Weight value (0-1)
      * @param {number} fadeDuration - Optional fade duration
      */
-    setAnimationWeight(id, weight, fadeDuration = 0) {
+    setAnimationWeight(id: AnimationId, weight: number, fadeDuration = 0): void {
         if (!this.hasAnimations()) return;
 
         if (this.hasAnimationHandler()) {
@@ -362,7 +479,7 @@ export default class Element extends Entity {
      * @param {string|number} id - Animation name or index
      * @param {number} timeScale - Speed multiplier (1 = normal, 2 = double speed)
      */
-    setAnimationTimeScale(id, timeScale) {
+    setAnimationTimeScale(id: AnimationId, timeScale: number): void {
         if (!this.hasAnimations()) return;
 
         if (this.hasAnimationHandler()) {
@@ -377,7 +494,7 @@ export default class Element extends Entity {
      * @param {string|number} id - Animation name or index
      * @returns {number} Duration in seconds
      */
-    getAnimationDuration(id) {
+    getAnimationDuration(id: AnimationId): number {
         if (!this.hasAnimations()) return 0;
 
         if (this.hasAnimationHandler()) {
@@ -393,7 +510,7 @@ export default class Element extends Entity {
      * @param {string|number} id - Animation name or index
      * @returns {boolean}
      */
-    isAnimationPlaying(id) {
+    isAnimationPlaying(id: AnimationId): boolean {
         if (!this.hasAnimations()) return false;
 
         if (this.hasAnimationHandler()) {
@@ -414,7 +531,10 @@ export default class Element extends Entity {
      * element.getComponent("physics").play("animationId");
      */
 
-    setPhysicsOptions({ applyPhysicsUpdate = true, ...rest } = DEFAULT_PHYSICS_OPTIONS) {
+    setPhysicsOptions({
+        applyPhysicsUpdate = true,
+        ...rest
+    }: PhysicsOptions = DEFAULT_PHYSICS_OPTIONS): void {
         const parsedOptions = {
             applyPhysicsUpdate,
             ...rest,
@@ -429,7 +549,7 @@ export default class Element extends Entity {
      * decomposing anything at runtime.
      * @param {object} variants - { [variant]: Array<{ points: number[] }> }
      */
-    setCollisionVariants(variants = {}) {
+    setCollisionVariants(variants: Record<string, CollisionHull[]> = {}): void {
         this.collisionVariants = variants;
     }
 
@@ -441,7 +561,7 @@ export default class Element extends Entity {
      * to the single hull the engine computes from the mesh".
      * @returns {Array<{points: number[]}>|null}
      */
-    getCollisionHulls() {
+    getCollisionHulls(): CollisionHull[] | null {
         const variant = this.getPhysicsOptions("collisionVariant");
         if (!variant || !this.collisionVariants) return null;
 
@@ -459,19 +579,19 @@ export default class Element extends Entity {
         return null;
     }
 
-    getPhysicsOptions(option) {
+    getPhysicsOptions(option?: string): any {
         return option ? this.physicsOptions[option] : this.physicsOptions;
     }
 
-    setPhysicsState({ dt: _dt, event: _event, ...data } = {}) {
+    setPhysicsState({ dt: _dt, event: _event, ...data }: Record<string, any> = {}): void {
         populateMap(this.physicsState, data);
     }
 
-    getPhysicsState(key) {
+    getPhysicsState(key?: string): any {
         return key ? this.physicsState.get(key) : this.physicsState;
     }
 
-    enablePhysics(options = {}) {
+    enablePhysics(options: EnablePhysicsOptions = {}): void {
         const { deferPhysics = false, ...physicsOptions } = options;
         this.setPhysicsOptions(physicsOptions);
         this._physicsEnabled = true;
@@ -488,7 +608,7 @@ export default class Element extends Entity {
         }
     }
 
-    isPhysicsEnabled() {
+    isPhysicsEnabled(): boolean {
         return !!this._physicsEnabled;
     }
 
@@ -496,18 +616,18 @@ export default class Element extends Entity {
     // welded to a kinematic floor vs. standing on its own). Reconcile physics
     // after the scene-graph move so the departed/arrived collider is rebuilt
     // rather than left stale in its former parent's compound.
-    reparent(newParent) {
+    reparent(newParent: Entity | null): this {
         const oldParent = this.getParent();
         const result = super.reparent(newParent);
         Physics.rebuildAfterReparent(this, oldParent);
         return result;
     }
 
-    getAngularVelocity() {
+    getAngularVelocity(): { x: number; y: number; z: number } {
         return this.angularVelocity || DEFAULT_ANGULAR_VELOCITY;
     }
 
-    setAngularVelocity(velocity) {
+    setAngularVelocity(velocity: Vector3Like): void {
         const numericVelocity = {
             x: Number(velocity?.x) || 0,
             y: Number(velocity?.y) || 0,
@@ -517,11 +637,11 @@ export default class Element extends Entity {
         console.warn("[Mage] setAngularVelocity: Physics.setAngularVelocity not yet implemented");
     }
 
-    getLinearVelocity() {
+    getLinearVelocity(): { x: number; y: number; z: number } {
         return this.linearVelocity || DEFAULT_LINEAR_VELOCITY;
     }
 
-    setLinearVelocity(velocity) {
+    setLinearVelocity(velocity: Vector3Like): void {
         const numericVelocity = {
             x: Number(velocity?.x) || 0,
             y: Number(velocity?.y) || 0,
@@ -531,14 +651,14 @@ export default class Element extends Entity {
         Physics.setLinearVelocity(this, numericVelocity);
     }
 
-    hasRayColliders = () => this.colliders.length > 0;
+    hasRayColliders = (): boolean => this.colliders.length > 0;
 
-    areCollisionsEnabled = () => this.collisionsEnabled;
+    areCollisionsEnabled = (): boolean => this.collisionsEnabled;
 
-    enableCollisions = () => (this.collisionsEnabled = true);
-    disableCollisions = () => (this.collisionsEnabled = false);
+    enableCollisions = (): boolean => (this.collisionsEnabled = true);
+    disableCollisions = (): boolean => (this.collisionsEnabled = false);
 
-    updateRayColliders = () => {
+    updateRayColliders = (): void => {
         this.colliders.forEach(({ ray, helper, offset = DEFAULT_COLLIDER_OFFSET }) => {
             const position = this.body.position
                 .clone()
@@ -552,7 +672,7 @@ export default class Element extends Entity {
         });
     };
 
-    getPointsFromRayCollider = (ray, position) => {
+    getPointsFromRayCollider = (ray: Raycaster, position: Vector3): Vector3[] => {
         const origin = position.clone();
         const end = origin.clone().add(ray.ray.direction.clone().multiplyScalar(ray.far));
         //ray.ray.direction.clone().multiplyScalar(ray.far);
@@ -561,7 +681,13 @@ export default class Element extends Entity {
     };
 
     //TODO: ray colliders need refactoring
-    createRayColliderFromVector = ({ type, vector }, near, far, offset, _debug) => {
+    createRayColliderFromVector = (
+        { type, vector }: RayColliderVector,
+        near: number,
+        far: number,
+        offset: Vector3Like,
+        _debug?: boolean,
+    ): RayCollider => {
         const parsedOffset = {
             ...DEFAULT_COLLIDER_OFFSET,
             ...offset,
@@ -582,6 +708,7 @@ export default class Element extends Entity {
         //     helper.setThickness(4);
         // }
 
+        // @ts-expect-error TODO(ts): compares the type string with the ENTITY_TYPES.SPRITE object, so this is always false
         if (this.getEntityType() === ENTITY_TYPES.SPRITE) {
             ray.setFromCamera(position, Scene.getCameraBody());
         }
@@ -594,7 +721,10 @@ export default class Element extends Entity {
         };
     };
 
-    setColliders = (vectors = [], options = []) => {
+    setColliders = (
+        vectors: RayColliderVector[] = [],
+        options: RayColliderOptions[] = [],
+    ): void => {
         const colliders = vectors.map((vector, i) => {
             const {
                 near = 0,
@@ -608,8 +738,8 @@ export default class Element extends Entity {
         this.colliders = [...this.colliders, ...colliders];
     };
 
-    checkRayCollider = ({ ray, type }) => {
-        const mapCollision = collision => {
+    checkRayCollider = ({ ray, type }: RayCollider): RayCollision => {
+        const mapCollision = (collision: any) => {
             const { distance, object } = collision;
             const { uuid } = object;
 
@@ -631,8 +761,8 @@ export default class Element extends Entity {
         };
     };
 
-    checkCollisions = () => {
-        const collisions = [];
+    checkCollisions = (): RayCollision[] => {
+        const collisions: RayCollision[] = [];
         this.colliders.forEach(collider => {
             const collision = this.checkRayCollider(collider);
 
@@ -651,7 +781,7 @@ export default class Element extends Entity {
         return collisions;
     };
 
-    isCollidingOnDirection(direction) {
+    isCollidingOnDirection(direction: string): RayCollision {
         const collider = this.colliders.filter(({ type }) => type === direction)[0];
         const emptyCollision = {
             collisions: [],
@@ -661,7 +791,7 @@ export default class Element extends Entity {
         return collider ? this.checkRayCollider(collider) : emptyCollision;
     }
 
-    setGeometryRotation(rotation = {}) {
+    setGeometryRotation(rotation: Vector3Like = {}): void {
         const x = Number(rotation?.x) || 0;
         const y = Number(rotation?.y) || 0;
         const z = Number(rotation?.z) || 0;
@@ -679,7 +809,9 @@ export default class Element extends Entity {
         }
     }
 
-    setColor(color = MATERIAL_PROPERTIES_DEFAULT_VALUES[PROPERTIES.COLOR]) {
+    setColor(
+        color: ColorInput = MATERIAL_PROPERTIES_DEFAULT_VALUES[PROPERTIES.COLOR] as string,
+    ): void {
         const _setColor = material => {
             if (
                 color &&
@@ -690,7 +822,7 @@ export default class Element extends Entity {
             ) {
                 material.color.setRGB(color.r, color.g, color.b);
             } else {
-                material.color = new Color(color);
+                material.color = new Color(color as Color | string | number);
             }
         };
         if (color) {
@@ -700,20 +832,20 @@ export default class Element extends Entity {
         }
     }
 
-    getColor() {
+    getColor(): Color {
         return extractMaterialProperty(this.getBody(), PROPERTIES.COLOR);
     }
 
-    setFog(enabled = MATERIAL_PROPERTIES_DEFAULT_VALUES[PROPERTIES.FOG]) {
+    setFog(enabled = MATERIAL_PROPERTIES_DEFAULT_VALUES[PROPERTIES.FOG]): void {
         const _setFog = material => (material[PROPERTIES.FOG] = enabled);
         applyMaterialChange(this.getBody(), _setFog);
     }
 
-    getFog() {
+    getFog(): boolean {
         return extractMaterialProperty(this.getBody(), PROPERTIES.FOG);
     }
 
-    setReflectivity(value = MATERIAL_PROPERTIES_DEFAULT_VALUES[PROPERTIES.REFLECTIVITY]) {
+    setReflectivity(value = MATERIAL_PROPERTIES_DEFAULT_VALUES[PROPERTIES.REFLECTIVITY]): void {
         const numericValue = Number(value) || 0;
         const _setReflectivity = material => (material[PROPERTIES.REFLECTIVITY] = numericValue);
         if (value != undefined) {
@@ -723,11 +855,13 @@ export default class Element extends Entity {
         }
     }
 
-    getReflectivity() {
+    getReflectivity(): number {
         return extractMaterialProperty(this.getBody(), PROPERTIES.REFLECTIVITY);
     }
 
-    setRefractionRatio(value = MATERIAL_PROPERTIES_DEFAULT_VALUES[PROPERTIES.REFRACTION_RATIO]) {
+    setRefractionRatio(
+        value = MATERIAL_PROPERTIES_DEFAULT_VALUES[PROPERTIES.REFRACTION_RATIO],
+    ): void {
         const numericValue = Number(value) || 0;
         const _setRefractionRatio = material =>
             (material[PROPERTIES.REFRACTION_RATIO] = numericValue);
@@ -738,57 +872,59 @@ export default class Element extends Entity {
         }
     }
 
-    getRefractionRatio() {
+    getRefractionRatio(): number {
         return extractMaterialProperty(this.getBody(), PROPERTIES.REFRACTION_RATIO);
     }
 
-    setDepthWrite(flag = MATERIAL_PROPERTIES_DEFAULT_VALUES[PROPERTIES.DEPTH_WRITE]) {
+    setDepthWrite(flag = MATERIAL_PROPERTIES_DEFAULT_VALUES[PROPERTIES.DEPTH_WRITE]): void {
         const _setDepthWrite = material => (material[PROPERTIES.DEPTH_WRITE] = flag);
         applyMaterialChange(this.getBody(), _setDepthWrite);
     }
 
-    getDepthWrite() {
+    getDepthWrite(): boolean {
         return extractMaterialProperty(this.getBody(), PROPERTIES.DEPTH_WRITE);
     }
 
-    setDepthTest(flag = MATERIAL_PROPERTIES_DEFAULT_VALUES[PROPERTIES.DEPTH_TEST]) {
+    setDepthTest(flag = MATERIAL_PROPERTIES_DEFAULT_VALUES[PROPERTIES.DEPTH_TEST]): void {
         const _setDepthTest = material => (material[PROPERTIES.DEPTH_TEST] = flag);
         applyMaterialChange(this.getBody(), _setDepthTest);
     }
 
-    getDepthTest() {
+    getDepthTest(): boolean {
         return extractMaterialProperty(this.getBody(), PROPERTIES.DEPTH_TEST);
     }
 
-    setCombine(value = MATERIAL_PROPERTIES_DEFAULT_VALUES[PROPERTIES.COMBINE]) {
+    setCombine(value = MATERIAL_PROPERTIES_DEFAULT_VALUES[PROPERTIES.COMBINE]): void {
         const _setCombine = material => (material[PROPERTIES.COMBINE] = value);
         applyMaterialChange(this.getBody(), _setCombine);
     }
 
-    getCombine() {
+    getCombine(): number {
         return extractMaterialProperty(this.getBody(), PROPERTIES.COMBINE);
     }
 
-    setFlatShading(flag = MATERIAL_PROPERTIES_DEFAULT_VALUES[PROPERTIES.FLAT_SHADING]) {
+    setFlatShading(flag = MATERIAL_PROPERTIES_DEFAULT_VALUES[PROPERTIES.FLAT_SHADING]): void {
         const _setFlatShading = material => (material[PROPERTIES.FLAT_SHADING] = flag);
         applyMaterialChange(this.getBody(), _setFlatShading);
     }
 
-    getFlatShading() {
+    getFlatShading(): boolean {
         return extractMaterialProperty(this.getBody(), PROPERTIES.FLAT_SHADING);
     }
 
-    setShininess(value = MATERIAL_PROPERTIES_DEFAULT_VALUES[PROPERTIES.SHININESS]) {
+    setShininess(value = MATERIAL_PROPERTIES_DEFAULT_VALUES[PROPERTIES.SHININESS]): void {
         const numericValue = Number(value) || 0;
         const _setShininess = material => (material[PROPERTIES.SHININESS] = numericValue);
         applyMaterialChange(this.getBody(), _setShininess);
     }
 
-    getShininess() {
+    getShininess(): number {
         return extractMaterialProperty(this.getBody(), PROPERTIES.SHININESS);
     }
 
-    setSpecularColor(color = MATERIAL_PROPERTIES_DEFAULT_VALUES[PROPERTIES.SPECULAR]) {
+    setSpecularColor(
+        color: ColorInput = MATERIAL_PROPERTIES_DEFAULT_VALUES[PROPERTIES.SPECULAR] as string,
+    ): void {
         const _setSpecularColor = material => {
             if (
                 color &&
@@ -802,46 +938,50 @@ export default class Element extends Entity {
                 }
                 material[PROPERTIES.SPECULAR].setRGB(color.r, color.g, color.b);
             } else {
-                material[PROPERTIES.SPECULAR] = new Color(color);
+                material[PROPERTIES.SPECULAR] = new Color(color as Color | string | number);
             }
         };
         applyMaterialChange(this.getBody(), _setSpecularColor);
     }
 
-    getSpecularColor() {
+    getSpecularColor(): Color {
         return extractMaterialProperty(this.getBody(), PROPERTIES.SPECULAR);
     }
 
-    setNormalScale(normalScale = MATERIAL_PROPERTIES_DEFAULT_VALUES[PROPERTIES.NORMAL_SCALE]) {
+    setNormalScale(
+        normalScale = MATERIAL_PROPERTIES_DEFAULT_VALUES[PROPERTIES.NORMAL_SCALE],
+    ): void {
         const _setNormalScale = material => (material[PROPERTIES.NORMAL_SCALE] = normalScale);
         applyMaterialChange(this.getBody(), _setNormalScale);
     }
 
-    getNormalScale() {
+    getNormalScale(): Vector2 {
         return extractMaterialProperty(this.getBody(), PROPERTIES.NORMAL_SCALE);
     }
 
-    setMetalness(value = MATERIAL_PROPERTIES_DEFAULT_VALUES[PROPERTIES.METALNESS]) {
+    setMetalness(value = MATERIAL_PROPERTIES_DEFAULT_VALUES[PROPERTIES.METALNESS]): void {
         const numericValue = Number(value) || 0;
         const _setMetalness = material => (material[PROPERTIES.METALNESS] = numericValue);
         applyMaterialChange(this.getBody(), _setMetalness);
     }
 
-    getMetalness() {
+    getMetalness(): number {
         return extractMaterialProperty(this.getBody(), PROPERTIES.METALNESS);
     }
 
-    setRoughness(value = MATERIAL_PROPERTIES_DEFAULT_VALUES[PROPERTIES.ROUGHNESS]) {
+    setRoughness(value = MATERIAL_PROPERTIES_DEFAULT_VALUES[PROPERTIES.ROUGHNESS]): void {
         const numericValue = Number(value) || 0;
         const _setRoughness = material => (material[PROPERTIES.ROUGHNESS] = numericValue);
         applyMaterialChange(this.getBody(), _setRoughness);
     }
 
-    getRoughness() {
+    getRoughness(): number {
         return extractMaterialProperty(this.getBody(), PROPERTIES.ROUGHNESS);
     }
 
-    setEmissive(value = MATERIAL_PROPERTIES_DEFAULT_VALUES[PROPERTIES.EMISSIVE]) {
+    setEmissive(
+        value: ColorInput = MATERIAL_PROPERTIES_DEFAULT_VALUES[PROPERTIES.EMISSIVE] as string,
+    ): void {
         const _setEmissive = material => {
             if (
                 value &&
@@ -855,125 +995,137 @@ export default class Element extends Entity {
                 }
                 material[PROPERTIES.EMISSIVE].setRGB(value.r, value.g, value.b);
             } else {
-                material[PROPERTIES.EMISSIVE] = new Color(value);
+                material[PROPERTIES.EMISSIVE] = new Color(value as Color | string | number);
             }
         };
         applyMaterialChange(this.getBody(), _setEmissive);
     }
 
-    getEmissive() {
+    getEmissive(): Color {
         return extractMaterialProperty(this.getBody(), PROPERTIES.EMISSIVE);
     }
 
     setEmissiveIntensity(
         value = MATERIAL_PROPERTIES_DEFAULT_VALUES[PROPERTIES.EMISSIVE_INTENSITY],
-    ) {
+    ): void {
         const numericValue = Number(value) || 0;
         const _setEmissiveIntensity = material =>
             (material[PROPERTIES.EMISSIVE_INTENSITY] = numericValue);
         applyMaterialChange(this.getBody(), _setEmissiveIntensity);
     }
 
-    getEmissiveIntensity() {
+    getEmissiveIntensity(): number {
         return extractMaterialProperty(this.getBody(), PROPERTIES.EMISSIVE_INTENSITY);
     }
 
     setLightMapIntensity(
         value = MATERIAL_PROPERTIES_DEFAULT_VALUES[PROPERTIES.LIGHT_MAP_INTENSITY],
-    ) {
+    ): void {
         const numericValue = Number(value) || 0;
         const _setLightMapIntensity = material =>
             (material[PROPERTIES.LIGHT_MAP_INTENSITY] = numericValue);
         applyMaterialChange(this.getBody(), _setLightMapIntensity);
     }
 
-    getLightMapIntensity() {
+    getLightMapIntensity(): number {
         return extractMaterialProperty(this.getBody(), PROPERTIES.LIGHT_MAP_INTENSITY);
     }
 
-    setAOMapIntensity(value = MATERIAL_PROPERTIES_DEFAULT_VALUES[PROPERTIES.AO_MAP_INTENSITY]) {
+    setAOMapIntensity(
+        value = MATERIAL_PROPERTIES_DEFAULT_VALUES[PROPERTIES.AO_MAP_INTENSITY],
+    ): void {
         const numericValue = Number(value) || 0;
         const _setAOMapIntensity = material =>
             (material[PROPERTIES.AO_MAP_INTENSITY] = numericValue);
         applyMaterialChange(this.getBody(), _setAOMapIntensity);
     }
 
-    getAOMapIntensity() {
+    getAOMapIntensity(): number {
         return extractMaterialProperty(this.getBody(), PROPERTIES.AO_MAP_INTENSITY);
     }
 
-    setAoMapIntensity(value = MATERIAL_PROPERTIES_DEFAULT_VALUES[PROPERTIES.AO_MAP_INTENSITY]) {
+    setAoMapIntensity(
+        value = MATERIAL_PROPERTIES_DEFAULT_VALUES[PROPERTIES.AO_MAP_INTENSITY],
+    ): void {
         const numericValue = Number(value) || 0;
         const _setAoMapIntensity = material =>
             (material[PROPERTIES.AO_MAP_INTENSITY] = numericValue);
         applyMaterialChange(this.getBody(), _setAoMapIntensity);
     }
 
-    setEnvMapIntensity(value = MATERIAL_PROPERTIES_DEFAULT_VALUES[PROPERTIES.ENV_MAP_INTENSITY]) {
+    setEnvMapIntensity(
+        value = MATERIAL_PROPERTIES_DEFAULT_VALUES[PROPERTIES.ENV_MAP_INTENSITY],
+    ): void {
         const numericValue = Number(value) || 0;
         const _setEnvMapIntensity = material =>
             (material[PROPERTIES.ENV_MAP_INTENSITY] = numericValue);
         applyMaterialChange(this.getBody(), _setEnvMapIntensity);
     }
 
-    getEnvMapIntensity() {
+    getEnvMapIntensity(): number {
         return extractMaterialProperty(this.getBody(), PROPERTIES.ENV_MAP_INTENSITY);
     }
 
     setDisplacementScale(
         value = MATERIAL_PROPERTIES_DEFAULT_VALUES[PROPERTIES.DISPLACEMENT_SCALE],
-    ) {
+    ): void {
         const numericValue = Number(value) || 0;
         const _setDisplacementScale = material =>
             (material[PROPERTIES.DISPLACEMENT_SCALE] = numericValue);
         applyMaterialChange(this.getBody(), _setDisplacementScale);
     }
 
-    getDisplacementScale() {
+    getDisplacementScale(): number {
         return extractMaterialProperty(this.getBody(), PROPERTIES.DISPLACEMENT_SCALE);
     }
 
-    setDisplacementBias(value = MATERIAL_PROPERTIES_DEFAULT_VALUES[PROPERTIES.DISPLACEMENT_BIAS]) {
+    setDisplacementBias(
+        value = MATERIAL_PROPERTIES_DEFAULT_VALUES[PROPERTIES.DISPLACEMENT_BIAS],
+    ): void {
         const numericValue = Number(value) || 0;
         const _setDisplacementBias = material =>
             (material[PROPERTIES.DISPLACEMENT_BIAS] = numericValue);
         applyMaterialChange(this.getBody(), _setDisplacementBias);
     }
 
-    getDisplacementBias() {
+    getDisplacementBias(): number {
         return extractMaterialProperty(this.getBody(), PROPERTIES.DISPLACEMENT_BIAS);
     }
 
-    setBumpScale(value = MATERIAL_PROPERTIES_DEFAULT_VALUES[PROPERTIES.BUMP_SCALE]) {
+    setBumpScale(value = MATERIAL_PROPERTIES_DEFAULT_VALUES[PROPERTIES.BUMP_SCALE]): void {
         const numericValue = Number(value) || 0;
         const _setBumpScale = material => (material[PROPERTIES.BUMP_SCALE] = numericValue);
         applyMaterialChange(this.getBody(), _setBumpScale);
     }
 
-    getBumpScale() {
+    getBumpScale(): number {
         return extractMaterialProperty(this.getBody(), PROPERTIES.BUMP_SCALE);
     }
 
-    setSide(side = MATERIAL_PROPERTIES_DEFAULT_VALUES[PROPERTIES.SIDE]) {
+    setSide(side = MATERIAL_PROPERTIES_DEFAULT_VALUES[PROPERTIES.SIDE]): void {
         const _setSide = material => (material[PROPERTIES.SIDE] = side);
         applyMaterialChange(this.getBody(), _setSide);
     }
 
-    getSide() {
+    getSide(): Side {
         return extractMaterialProperty(this.getBody(), PROPERTIES.SIDE);
     }
 
-    recordTexture(id, type, options, assetPath) {
+    recordTexture(id: string, type: string, options?: TextureOptions, assetPath?: string): void {
         // assetPath is the relative path like "textures/mytexture.png"
         this.textures.set(type, { id, options, assetPath });
     }
 
-    setTextureMap = (textureId, options = {}) => {
+    setTextureMap = (textureId: string, options: TextureOptions = {}): void => {
         console.warn(DEPRECATIONS.ELEMENT_SET_TEXTURE_MAP);
         return this.setTexture(textureId, TEXTURES.MAP, options);
     };
 
-    setTexture(textureId, textureType = TEXTURES.MAP, options = {}) {
+    setTexture(
+        textureId: string,
+        textureType: string = TEXTURES.MAP,
+        options: TextureOptions = {},
+    ): void {
         if (!isTextureMapAllowedForMaterial(this.getMaterialType(), textureType)) {
             console.log(
                 ELEMENT_MATERIAL_NO_SUPPORT_FOR_TEXTURE,
@@ -1003,7 +1155,7 @@ export default class Element extends Entity {
 
             this.recordTexture(textureId, textureType, textureOptions, assetPath);
 
-            const applyTextureTo = material => {
+            const applyTextureTo = (material: any): void => {
                 const texture = Images.get(textureId);
 
                 if (!texture) {
@@ -1037,7 +1189,7 @@ export default class Element extends Entity {
         }
     }
 
-    setTextureOptions(textureType = TEXTURES.MAP, options = {}) {
+    setTextureOptions(textureType: string = TEXTURES.MAP, options: TextureOptions = {}): void {
         const existing = this.textures.get(textureType);
 
         if (!existing) {
@@ -1050,17 +1202,17 @@ export default class Element extends Entity {
         this.setTexture(id, textureType, { ...mergedOptions, assetPath });
     }
 
-    getTexture(textureType = TEXTURES.MAP) {
+    getTexture(textureType: string = TEXTURES.MAP): any {
         return this.getBody().material[textureType];
     }
 
-    getMaterials() {
+    getMaterials(): Material[] {
         if (hasMaterial(this.getBody())) {
             return [this.getBody().material];
         }
 
-        const materials = [];
-        this.getBody().traverse(child => {
+        const materials: Material[] = [];
+        this.getBody().traverse((child: any) => {
             if (hasMaterial(child)) {
                 materials.push(child.material);
             }
@@ -1069,22 +1221,22 @@ export default class Element extends Entity {
         return materials;
     }
 
-    getMaterialType() {
+    getMaterialType(): string {
         return this.materialType;
     }
 
-    setMaterialType(materialType = MATERIALS.BASIC) {
+    setMaterialType(materialType: string = MATERIALS.BASIC): void {
         this.materialType = materialType;
     }
 
-    setMaterialFromName(materialName, options = {}) {
+    setMaterialFromName(materialName: string, options: Record<string, any> = {}): any {
         this.setMaterialType(materialName);
         const newMaterials = [];
 
         if (hasMaterial(this.getBody())) {
             return replaceMaterialByName(materialName, this.getBody(), options);
         } else {
-            this.getBody().traverse(child => {
+            this.getBody().traverse((child: any) => {
                 if (hasMaterial(child)) {
                     newMaterials.push(replaceMaterialByName(materialName, child, options));
                 }
@@ -1094,7 +1246,7 @@ export default class Element extends Entity {
         }
     }
 
-    setOpacity(value = 1.0) {
+    setOpacity(value = 1.0): void {
         const opacity = clamp(value, 0, 1);
         this.opacity = opacity;
 
@@ -1106,39 +1258,39 @@ export default class Element extends Entity {
         applyMaterialChange(this.getBody(), _setOpacity);
     }
 
-    getOpacity() {
+    getOpacity(): number {
         return extractMaterialProperty(this.getBody(), PROPERTIES.OPACITY);
     }
 
-    setTransparent(flag = true) {
+    setTransparent(flag = true): void {
         const _setTransparent = material => (material.transparent = flag);
         applyMaterialChange(this.getBody(), _setTransparent);
     }
 
-    isTransparent() {
+    isTransparent(): boolean {
         return extractMaterialProperty(this.getBody(), PROPERTIES.TRANSPARENT);
     }
 
-    setVisible(flag = true) {
+    setVisible(flag = true): void {
         const _setVisible = material => (material.visible = flag);
         applyMaterialChange(this.getBody(), _setVisible);
     }
 
-    isVisible() {
+    isVisible(): boolean {
         return extractMaterialProperty(this.getBody(), PROPERTIES.VISIBLE);
     }
 
-    fadeTo(opacity = 1, time = 250, options = {}) {
-        const onUpdate = value => !this.isDisposed() && this.setOpacity(value);
+    fadeTo(opacity = 1, time = 250, options: TweenOptions = {}): Promise<any> {
+        const onUpdate = (value: number) => !this.isDisposed() && this.setOpacity(value);
         return tweenTo(this.opacity, clamp(opacity, 0, 1), { ...options, time, onUpdate });
     }
 
-    setWireframe(flag = true) {
+    setWireframe(flag = true): void {
         const _setWireframe = material => (material.wireframe = flag);
         applyMaterialChange(this.getBody(), _setWireframe);
     }
 
-    setWireframeLineWidth(width = 1) {
+    setWireframeLineWidth(width = 1): void {
         const numericWidth = Number(width) || 1;
         const _setWireframeLineWidth = material => {
             material.wireframeLinewidth = numericWidth;
@@ -1147,14 +1299,14 @@ export default class Element extends Entity {
         applyMaterialChange(this.getBody(), _setWireframeLineWidth);
     }
 
-    lookAt = ({ x = 0, y = 0, z = 0 } = {}) => {
+    lookAt = ({ x = 0, y = 0, z = 0 }: Vector3Like = {}): void => {
         const body = this.getBody();
         if (body.lookAt) {
             body.lookAt(x, y, z);
         }
     };
 
-    setPosition(where) {
+    setPosition(where: Vector3Like): void {
         super.setPosition(where);
         if (Physics.hasElement(this)) {
             Physics.setElementPosition(this, this.getPosition());
@@ -1166,7 +1318,7 @@ export default class Element extends Entity {
         }
     }
 
-    setRotation(how) {
+    setRotation(how: Vector3Like): void {
         super.setRotation(how);
         if (Physics.hasElement(this)) {
             const quaternion = this.getQuaternion();
@@ -1181,7 +1333,7 @@ export default class Element extends Entity {
         }
     }
 
-    setQuaternion({ x, y, z, w }) {
+    setQuaternion({ x, y, z, w }: QuaternionLike): void {
         super.setQuaternion({ x, y, z, w });
         if (Physics.hasElement(this)) {
             Physics.setElementQuaternion(this, { x, y, z, w });
@@ -1190,7 +1342,7 @@ export default class Element extends Entity {
         }
     }
 
-    setScale(howbig) {
+    setScale(howbig: Vector3Like): void {
         super.setScale(howbig);
         // Scale is baked into collider shape sizes at (re)build time, so any
         // owning body — this element's own single body, or the compound of a
@@ -1198,20 +1350,21 @@ export default class Element extends Entity {
         Physics.refreshOwningBody(this);
     }
 
-    handlePhysicsUpdate = ({ position, quaternion, ...data }) => {
+    handlePhysicsUpdate = ({ position, quaternion, ...data }: Record<string, any>): void => {
         // Call super directly to update Three.js without routing back to physics
         super.setPosition(position);
         super.setQuaternion(quaternion);
         this.setPhysicsState(data);
     };
 
-    equals = object => this.name === object.name && this.body.uuid === object.body.uuid;
+    equals = (object: any): boolean =>
+        this.name === object.name && this.body.uuid === object.body.uuid;
 
-    traverse = cb => {
+    traverse = (cb: (object: Object3D) => void): void => {
         this.body.traverse(cb);
     };
 
-    disposeBody() {
+    disposeBody(): void {
         super.disposeBody();
 
         if (hasMaterial(this.getBody())) {
@@ -1220,7 +1373,7 @@ export default class Element extends Entity {
             disposeGeometry(this.getBody());
         }
 
-        this.getBody().traverse(child => {
+        this.getBody().traverse((child: any) => {
             if (hasMaterial(child)) {
                 disposeTextures(child);
                 disposeMaterial(child);
@@ -1229,7 +1382,7 @@ export default class Element extends Entity {
         });
     }
 
-    update(dt) {
+    update(dt: number): void {
         super.update(dt);
 
         if (this.hasRayColliders() && this.areCollisionsEnabled()) {
@@ -1242,7 +1395,7 @@ export default class Element extends Entity {
         }
     }
 
-    dispose() {
+    dispose(): void {
         super.dispose();
 
         if (this.hasAnimationHandler()) {
@@ -1256,7 +1409,7 @@ export default class Element extends Entity {
      * Serialize only the material properties that the Importer actually uses.
      * This avoids bloating the JSON with full Three.js material data.
      */
-    serializeMaterialProperties() {
+    serializeMaterialProperties(): Record<string, any>[] {
         const materialType = this.getMaterialType();
         // Use allowed properties for known material types, or fallback to STANDARD properties
         // which has the most comprehensive set
@@ -1269,7 +1422,7 @@ export default class Element extends Entity {
         if (!materials.length) return [];
 
         return materials.map(material => {
-            const serialized = {
+            const serialized: Record<string, any> = {
                 // Always include the material type for the inspector
                 type: material.type,
             };
@@ -1290,7 +1443,7 @@ export default class Element extends Entity {
         });
     }
 
-    toJSON(parseJSON = false) {
+    toJSON(parseJSON = false): EntityJSON {
         if (this.isSerializable()) {
             const color = this.getColor();
             return {

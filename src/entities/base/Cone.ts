@@ -2,6 +2,8 @@ import { ConeGeometry, MeshBasicMaterial } from "three";
 import Color from "../../lib/Color";
 import Element from "../Element";
 import { ENTITY_TYPES } from "../constants";
+import type { ElementOptions } from "../Element";
+import type { EntityJSON } from "../Entity";
 
 const DEFAULT_RADIUS = 5;
 const DEFAULT_HEIGHT = 5;
@@ -15,12 +17,23 @@ const DEFAULT_OPTIONS = {
     openEnded: DEFAULT_OPENENDED,
 };
 
+export interface ConeOptions extends ElementOptions {
+    radialSegments?: number;
+    heightSegments?: number;
+    openEnded?: boolean;
+}
+
 export default class Cone extends Element {
+    declare options: ConeOptions;
+    declare radius: number;
+    declare height: number;
+    declare color: string | number;
+
     constructor(
         radius = DEFAULT_RADIUS,
         height = DEFAULT_HEIGHT,
-        color = Color.randomColor(true),
-        options = {},
+        color: string | number = Color.randomColor(true),
+        options: ConeOptions = {},
     ) {
         super({
             ...DEFAULT_OPTIONS,
@@ -54,7 +67,7 @@ export default class Cone extends Element {
         this.setEntitySubtype(ENTITY_TYPES.MESH.SUBTYPES.CONE);
     }
 
-    toJSON(parseJSON = false) {
+    toJSON(parseJSON = false): EntityJSON {
         if (this.isSerializable()) {
             return {
                 ...super.toJSON(parseJSON),
@@ -65,7 +78,7 @@ export default class Cone extends Element {
         }
     }
 
-    static create(data = {}) {
+    static create(data: any = {}): Cone {
         const { radius, height, color, options } = data;
 
         return new Cone(radius, height, color, options);

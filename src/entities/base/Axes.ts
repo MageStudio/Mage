@@ -30,7 +30,11 @@ class AxesHelper extends LineSegments {
         this.type = "AxesHelper";
     }
 
-    setColors(xAxisColor, yAxisColor, zAxisColor) {
+    setColors(
+        xAxisColor: Color | string | number,
+        yAxisColor: Color | string | number,
+        zAxisColor: Color | string | number,
+    ): this {
         const color = new Color();
         const array = this.geometry.attributes.color.array;
 
@@ -51,14 +55,14 @@ class AxesHelper extends LineSegments {
         return this;
     }
 
-    dispose() {
+    dispose(): void {
         this.geometry.dispose();
-        this.material.dispose();
+        (this.material as LineBasicMaterial).dispose();
     }
 }
 
 export default class Axes extends Element {
-    constructor(size, thickness) {
+    constructor(size?: number, thickness?: number) {
         const options = {
             size,
             thickness,
@@ -73,5 +77,5 @@ export default class Axes extends Element {
         this.setEntitySubtype(ENTITY_TYPES.HELPER.SUBTYPES.AXES);
     }
 
-    update() {}
+    update(): void {}
 }

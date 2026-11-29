@@ -29,9 +29,7 @@ describe("class fields set by the Entity and Element constructors", () => {
     });
 
     it("keeps the fields set by the Entity constructor", () => {
-        expect(box.options).toEqual(
-            expect.objectContaining({ name: "crate", serializable: true }),
-        );
+        expect(box.options).toEqual(expect.objectContaining({ name: "crate", serializable: true }));
         expect(box.dynamicScripts).toEqual([]);
         expect(box.staticScripts).toEqual([]);
         expect(box.tags).toEqual(expect.arrayContaining([DEFAULT_TAG]));

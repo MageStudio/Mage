@@ -1,10 +1,16 @@
 export default class NodeFrame {
-    constructor(time) {
+    declare time: number;
+    declare id: number;
+    declare delta: number;
+    declare renderer: any;
+    declare renderTexture: any;
+
+    constructor(time?: number) {
         this.time = time !== undefined ? time : 0;
         this.id = 0;
     }
 
-    update(delta) {
+    update(delta: number): this {
         ++this.id;
 
         this.time += delta;
@@ -13,18 +19,18 @@ export default class NodeFrame {
         return this;
     }
 
-    setRenderer(renderer) {
+    setRenderer(renderer: any): this {
         this.renderer = renderer;
 
         return this;
     }
 
-    setRenderTexture(renderTexture) {
+    setRenderTexture(renderTexture: any): this {
         this.renderTexture = renderTexture;
         return this;
     }
 
-    updateNode(node) {
+    updateNode(node: any): this {
         if (node.frameId === this.id) return this;
 
         node.updateFrame(this);

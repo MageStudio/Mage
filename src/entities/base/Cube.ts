@@ -2,9 +2,18 @@ import { BoxGeometry, MeshBasicMaterial } from "three";
 import Element from "../Element";
 import { ENTITY_TYPES } from "../constants";
 import Color from "../../lib/Color";
+import type { ElementOptions } from "../Element";
+import type { EntityJSON } from "../Entity";
 
 export default class Cube extends Element {
-    constructor(size = 10, color = Color.randomColor(true), options = {}) {
+    declare size: number;
+    declare color: string | number;
+
+    constructor(
+        size = 10,
+        color: string | number = Color.randomColor(true),
+        options: ElementOptions = {},
+    ) {
         const geometry = new BoxGeometry(size, size, size);
         const material = new MeshBasicMaterial({
             color,
@@ -26,7 +35,7 @@ export default class Cube extends Element {
         this.setEntitySubtype(ENTITY_TYPES.MESH.SUBTYPES.CUBE);
     }
 
-    toJSON(parseJSON = false) {
+    toJSON(parseJSON = false): EntityJSON {
         if (this.isSerializable()) {
             return {
                 ...super.toJSON(parseJSON),
@@ -36,7 +45,7 @@ export default class Cube extends Element {
         }
     }
 
-    static create(data = {}) {
+    static create(data: any = {}): Cube {
         const { size, color, options } = data;
 
         return new Cube(size, color, options);

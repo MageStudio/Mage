@@ -30,9 +30,97 @@ import {
     FLAT_ENTITY_TYPES,
 } from "./constants";
 import { tweenTo } from "../lib/easing";
+import type { TweenOptions } from "../lib/easing";
+import type { Object3D } from "three";
+import type { LabelDefinition, LabelHandle } from "../ui/hud/labels";
+import type { HierarchyNode, HierarchyOptions } from "../core/Scene";
+
+// Options every entity accepts. Subclasses add their own; unknown keys are kept in `options`.
+export interface EntityOptions {
+    serializable?: boolean;
+    tag?: string;
+    tags?: string[];
+    name?: string;
+    [key: string]: any;
+}
+
+// An entity's THREE body. Bodies are any Object3D subclass (mesh, light, camera, sprite...),
+// so subclass-specific properties are reachable without a cast.
+export type EntityBody = Object3D & Record<string, any>;
+
+export interface SetBodyOptions {
+    body?: EntityBody;
+    geometry?: any;
+    material?: any;
+    [key: string]: any;
+}
+
+export interface AddOptions {
+    waitForBody?: number;
+    waitForBodyMaxRetries?: number;
+}
+
+export interface ScriptEntry {
+    script: any;
+    name: string;
+    enabled: boolean;
+    options: Record<string, any>;
+    index: number;
+}
+
+export interface AddScriptOptions {
+    enabled?: boolean;
+    [key: string]: any;
+}
+
+export interface Vector3Like {
+    x?: number;
+    y?: number;
+    z?: number;
+}
+
+export interface QuaternionLike {
+    x?: number;
+    y?: number;
+    z?: number;
+    w?: number;
+}
+
+export interface WorldTransform {
+    position: Vector3;
+    rotation: Euler;
+    quaternion: Quaternion;
+}
+
+export interface ScriptJSON {
+    name: string;
+    options: Record<string, any>;
+    isStatic: boolean;
+}
+
+// Serialized entity, as written by toJSON. Subclasses add their own keys.
+export interface EntityJSON {
+    [key: string]: any;
+}
 
 export default class Entity extends EventDispatcher {
-    constructor(options = {}) {
+    declare options: EntityOptions;
+    declare dynamicScripts: ScriptEntry[];
+    declare staticScripts: ScriptEntry[];
+    declare tags: string[];
+    declare children: Entity[];
+    declare isMage: boolean;
+    declare parent: Entity | false;
+    declare disposed: boolean;
+    declare entityType: string;
+    declare entitySubtype: string;
+    declare serializable: boolean;
+    declare body: EntityBody;
+    declare name: string;
+    declare stateMachine: any;
+    declare scriptsEnabled: boolean;
+
+    constructor(options: EntityOptions = {}) {
         const { serializable = true, tag = "", tags = [] } = options;
         super();
 
@@ -58,30 +146,30 @@ export default class Entity extends EventDispatcher {
         this.serializable = serializable;
     }
 
-    extendOptions = options => {
+    extendOptions = (options: EntityOptions): void => {
         this.options = {
             ...this.options,
             ...options,
         };
     };
 
-    static create(...options) {
-        return new this(...options);
+    static create(...options: any[]): Entity {
+        return new (this as any)(...options);
     }
 
-    isSerializable() {
+    isSerializable(): boolean {
         return !!this.serializable;
     }
 
-    setSerializable(serializable = true) {
+    setSerializable(serializable = true): void {
         this.serializable = serializable;
     }
 
-    isDisposed() {
+    isDisposed(): boolean {
         return this.disposed;
     }
 
-    reset() {
+    reset(): void {
         this.dynamicScripts = [];
         this.staticScripts = [];
         this.children = [];
@@ -91,9 +179,9 @@ export default class Entity extends EventDispatcher {
     }
 
     // TODO: this is ridiculous, it's introducing a 200ms delay for no reason if delay is missing.
-    waitForBody(delay = 200, maxTries = 1) {
-        return new Promise((resolve, reject) => {
-            const check = tries => {
+    waitForBody(delay = 200, maxTries = 1): Promise<void> {
+        return new Promise<void>((resolve, reject) => {
+            const check = (tries: number): void => {
                 setTimeout(() => {
                     if (this.hasBody()) {
                         resolve();
@@ -109,15 +197,15 @@ export default class Entity extends EventDispatcher {
         });
     }
 
-    hasBody() {
+    hasBody(): boolean {
         return !!this.body;
     }
 
-    getBody() {
+    getBody(): this["body"] {
         return this.body;
     }
 
-    getBodyByName = name => {
+    getBodyByName = (name: string): Object3D | undefined => {
         if (name && this.hasBody()) {
             return this.getBody().getObjectByName(name);
         }
@@ -125,25 +213,29 @@ export default class Entity extends EventDispatcher {
         console.warn(ELEMENT_NAME_NOT_PROVIDED);
     };
 
-    setBody({ body } = {}) {
+    setBody({ body }: SetBodyOptions = {}): void {
         this.body = body;
     }
 
-    hasParent() {
+    hasParent(): boolean {
         return !!this.parent;
     }
 
-    getParent() {
+    getParent(): Entity | false {
         return this.parent;
     }
 
-    setParent(parent) {
+    setParent(parent: Entity | false): void {
         this.parent = parent;
     }
 
-    add(child, container = this.getBody(), { waitForBody = 0, waitForBodyMaxRetries = 1 } = {}) {
+    add(
+        child: Entity | Entity[],
+        container: Object3D = this.getBody(),
+        { waitForBody = 0, waitForBodyMaxRetries = 1 }: AddOptions = {},
+    ): Promise<any> {
         if (this.hasBody()) {
-            const _add = toAdd => {
+            const _add = (toAdd: Entity): Promise<any> => {
                 if (toAdd instanceof Entity) {
                     return toAdd
                         .waitForBody(waitForBody, waitForBodyMaxRetries)
@@ -171,18 +263,19 @@ export default class Entity extends EventDispatcher {
         }
     }
 
-    isParentOf(child) {
+    isParentOf(child: any): boolean {
         if (!child) return false;
 
-        let comparator = child => !!child.getBody().getObjectById(child.id);
+        // TODO(ts): the comparators shadow `child` and match each of this.children against itself, so any child makes this true
+        let comparator = (child: any): boolean => !!child.getBody().getObjectById(child.id);
         if (child.isMage) {
-            comparator = child => child.getBody().getObjectById(child.id());
+            comparator = (child: any): boolean => child.getBody().getObjectById(child.id());
         }
 
         return this.children.filter(comparator).length > 0;
     }
 
-    has(child) {
+    has(child: any): boolean {
         if (!child) return false;
 
         if (child.isMage) {
@@ -192,7 +285,7 @@ export default class Entity extends EventDispatcher {
         }
     }
 
-    remove(element) {
+    remove(element: any): void {
         if (this.hasBody() && this.has(element)) {
             if (element.isMage) {
                 this.body.remove(element.getBody());
@@ -205,7 +298,7 @@ export default class Entity extends EventDispatcher {
         }
     }
 
-    addTo(target, childName) {
+    addTo(target: Entity, childName?: string): void {
         if (target && target.isMage) {
             if (childName) {
                 target.add(this, target.getBodyByName(childName));
@@ -215,7 +308,7 @@ export default class Entity extends EventDispatcher {
         }
     }
 
-    hasChildren() {
+    hasChildren(): boolean {
         return this.children.length > 0;
     }
 
@@ -225,9 +318,9 @@ export default class Entity extends EventDispatcher {
      * @param {Entity} ancestor - The potential ancestor entity
      * @returns {boolean} True if ancestor is in the parent chain
      */
-    isDescendantOf(ancestor) {
+    isDescendantOf(ancestor: Entity | null): boolean {
         if (!ancestor) return false;
-        let current = this.getParent();
+        let current: any = this.getParent();
         while (current) {
             if (
                 current === ancestor ||
@@ -246,7 +339,7 @@ export default class Entity extends EventDispatcher {
      * @param {Entity|null} newParent - The new parent entity, or null to move to scene root
      * @returns {Entity} This entity for chaining
      */
-    reparent(newParent) {
+    reparent(newParent: Entity | null): this {
         if (!this.hasBody()) return this;
 
         const oldParent = this.getParent();
@@ -280,7 +373,7 @@ export default class Entity extends EventDispatcher {
         return this;
     }
 
-    getHierarchy(options = {}) {
+    getHierarchy(options: HierarchyOptions = {}): HierarchyNode {
         const { parseJSON = false } = options;
         return {
             element: this.toJSON(parseJSON),
@@ -288,7 +381,7 @@ export default class Entity extends EventDispatcher {
         };
     }
 
-    addTag = tagName => {
+    addTag = (tagName: string): boolean => {
         if (!tagName) return false;
 
         if (!this.hasTag(tagName)) {
@@ -300,11 +393,11 @@ export default class Entity extends EventDispatcher {
         }
     };
 
-    addTags(tags = []) {
+    addTags(tags: string[] = []): void {
         tags.forEach(this.addTag);
     }
 
-    removeTag(tagName) {
+    removeTag(tagName: string): boolean {
         if (tagName === DEFAULT_TAG) {
             console.log(TAG_CANT_BE_REMOVED);
             return false;
@@ -319,19 +412,19 @@ export default class Entity extends EventDispatcher {
         }
     }
 
-    removeAllTags() {
+    removeAllTags(): void {
         this.tags = [DEFAULT_TAG];
     }
 
-    hasTag(tagName) {
+    hasTag(tagName: string): boolean {
         return this.tags.includes(tagName);
     }
 
-    getTags() {
+    getTags(): string[] {
         return this.tags;
     }
 
-    disposeScripts() {
+    disposeScripts(): void {
         if (this.hasScripts()) {
             const length = this.allScripts().length;
             for (let i = 0; i < length; i++) {
@@ -342,7 +435,7 @@ export default class Entity extends EventDispatcher {
         }
     }
 
-    start() {
+    start(): void {
         if (this.hasScripts()) {
             this.allScripts().forEach(({ script, enabled, options }) => {
                 if (enabled) {
@@ -353,7 +446,7 @@ export default class Entity extends EventDispatcher {
         }
     }
 
-    update(dt) {
+    update(dt: number): void {
         if (this.hasScripts()) {
             this.dynamicScripts.forEach(({ script, enabled }) => {
                 if (script && enabled) {
@@ -363,7 +456,7 @@ export default class Entity extends EventDispatcher {
         }
     }
 
-    onPhysicsUpdate(dt) {
+    onPhysicsUpdate(dt: number): void {
         if (this.hasScripts()) {
             this.dynamicScripts.forEach(({ script, enabled }) => {
                 if (script && enabled) {
@@ -373,7 +466,7 @@ export default class Entity extends EventDispatcher {
         }
     }
 
-    onPause() {
+    onPause(): void {
         if (this.hasScripts()) {
             this.dynamicScripts.forEach(({ script, enabled }) => {
                 if (script && enabled) {
@@ -383,7 +476,7 @@ export default class Entity extends EventDispatcher {
         }
     }
 
-    onResume() {
+    onResume(): void {
         if (this.hasScripts()) {
             this.dynamicScripts.forEach(({ script, enabled }) => {
                 if (script && enabled) {
@@ -393,7 +486,7 @@ export default class Entity extends EventDispatcher {
         }
     }
 
-    disposeBody() {
+    disposeBody(): void {
         this.getBody().clear();
         if (this.getBody().dispose && !isScene(this.getBody())) {
             this.getBody().dispose();
@@ -404,23 +497,23 @@ export default class Entity extends EventDispatcher {
      * Creates (or replaces) the entity's floating label, a DOM element in the HUD layer that
      * follows the entity's projected position. Returns its handle.
      */
-    setLabel(definition = {}) {
+    setLabel(definition: LabelDefinition = {}): LabelHandle {
         return UI.setLabel(this, definition);
     }
 
-    getLabel() {
+    getLabel(): LabelHandle {
         return UI.getLabel(this);
     }
 
-    hasLabel() {
+    hasLabel(): boolean {
         return UI.hasLabel(this);
     }
 
-    removeLabel() {
+    removeLabel(): void {
         UI.removeLabel(this);
     }
 
-    dispose() {
+    dispose(): void {
         if (this.hasLabel()) {
             this.removeLabel();
         }
@@ -458,9 +551,9 @@ export default class Entity extends EventDispatcher {
      * element.getComponent("statemachine").dosomething;
      */
 
-    hasStateMachine = () => !!this.stateMachine;
+    hasStateMachine = (): boolean => !!this.stateMachine;
 
-    addStateMachine(description) {
+    addStateMachine(description: any): void {
         this.stateMachine = interpret(createMachine(description)).onTransition(state => {
             this.dispatchEvent({
                 type: ENTITY_EVENTS.STATE_MACHINE.CHANGE,
@@ -473,7 +566,7 @@ export default class Entity extends EventDispatcher {
         }
     }
 
-    startStateMachine() {
+    startStateMachine(): void {
         if (this.hasStateMachine()) {
             this.stateMachine.start();
         } else {
@@ -481,13 +574,13 @@ export default class Entity extends EventDispatcher {
         }
     }
 
-    stopStateMachine() {
+    stopStateMachine(): void {
         if (this.hasStateMachine()) {
             this.stateMachine.stop();
         }
     }
 
-    changeState(event) {
+    changeState(event: any): void {
         if (this.hasStateMachine()) {
             this.stateMachine.send(event);
         } else {
@@ -505,7 +598,7 @@ export default class Entity extends EventDispatcher {
      * element.getComponent("physics").play("animationId");
      */
 
-    getScript(name) {
+    getScript(name: string): any {
         if (!this.hasScript(name)) {
             console.warn(SCRIPT_NOT_FOUND);
             return false;
@@ -515,20 +608,20 @@ export default class Entity extends EventDispatcher {
         return script;
     }
 
-    hasScripts = () => this.getScripts().length > 0;
+    hasScripts = (): boolean => this.getScripts().length > 0;
 
-    getScripts = () => [...this.dynamicScripts, ...this.staticScripts];
+    getScripts = (): ScriptEntry[] => [...this.dynamicScripts, ...this.staticScripts];
 
-    allScripts = () => {
+    allScripts = (): ScriptEntry[] => {
         console.log(DEPRECATIONS.ENTITY_ALL_SCRIPTS);
         return this.getScripts();
     };
 
-    hasScript(name) {
+    hasScript(name: string): number {
         return this.allScripts().filter(script => script.name === name).length;
     }
 
-    addScript(name, options = {}) {
+    addScript(name: string, options: AddScriptOptions = {}): any {
         const script = Scripts.get(name);
         const { enabled = true } = options;
 
@@ -562,14 +655,14 @@ export default class Entity extends EventDispatcher {
         return script;
     }
 
-    updateScriptsIndexes = () => {
-        const update = (s, i) => (s.index = i);
+    updateScriptsIndexes = (): void => {
+        const update = (s: ScriptEntry, i: number): number => (s.index = i);
 
         this.dynamicScripts.forEach(update);
         this.staticScripts.forEach(update);
     };
 
-    removeScript(name) {
+    removeScript(name: string): void {
         const all = this.allScripts();
         const allIndex = all.findIndex(script => script.name === name);
         const { script, index } = all[allIndex];
@@ -588,15 +681,15 @@ export default class Entity extends EventDispatcher {
         }
     }
 
-    enableScripts() {
+    enableScripts(): void {
         this.scriptsEnabled = true;
     }
 
-    disableScripts() {
+    disableScripts(): void {
         this.scriptsEnabled = false;
     }
 
-    setEntityType(type) {
+    setEntityType(type: string): void {
         if (FLAT_ENTITY_TYPES.includes(type)) {
             this.entityType = type;
         } else {
@@ -605,11 +698,11 @@ export default class Entity extends EventDispatcher {
         }
     }
 
-    getEntityType() {
+    getEntityType(): string {
         return this.entityType;
     }
 
-    setEntitySubtype(subtype) {
+    setEntitySubtype(subtype: string): void {
         if (FLAT_ENTITY_SUBTYPES.includes(subtype)) {
             this.entitySubtype = subtype;
         } else {
@@ -618,23 +711,23 @@ export default class Entity extends EventDispatcher {
         }
     }
 
-    getEntitySubtype() {
+    getEntitySubtype(): string {
         return this.entitySubtype;
     }
 
-    isMesh = () => this.getEntityType() === ENTITY_TYPES.MESH.TYPE;
-    isModel = () => this.getEntityType() === ENTITY_TYPES.MODEL.TYPE;
-    isScenery = () => this.getEntityType() === ENTITY_TYPES.SCENERY.TYPE;
-    isParticle = () => this.getEntityType() === ENTITY_TYPES.PARTICLE.TYPE;
-    isSprite = () => this.getEntityType() === ENTITY_TYPES.SPRITE.TYPE;
-    isLight = () => this.getEntityType() === ENTITY_TYPES.LIGHT.TYPE;
-    isHelper = () => this.getEntityType() === ENTITY_TYPES.HELPER.TYPE;
-    isEffect = () =>
+    isMesh = (): boolean => this.getEntityType() === ENTITY_TYPES.MESH.TYPE;
+    isModel = (): boolean => this.getEntityType() === ENTITY_TYPES.MODEL.TYPE;
+    isScenery = (): boolean => this.getEntityType() === ENTITY_TYPES.SCENERY.TYPE;
+    isParticle = (): boolean => this.getEntityType() === ENTITY_TYPES.PARTICLE.TYPE;
+    isSprite = (): boolean => this.getEntityType() === ENTITY_TYPES.SPRITE.TYPE;
+    isLight = (): boolean => this.getEntityType() === ENTITY_TYPES.LIGHT.TYPE;
+    isHelper = (): boolean => this.getEntityType() === ENTITY_TYPES.HELPER.TYPE;
+    isEffect = (): boolean =>
         [ENTITY_TYPES.SCENERY.TYPE, ENTITY_TYPES.PARTICLE.TYPE].includes(this.getEntityType());
-    isType = type => this.getEntityType() === type;
-    isSubtype = subtype => this.getEntitySubtype() === subtype;
+    isType = (type: string): boolean => this.getEntityType() === type;
+    isSubtype = (subtype: string): boolean => this.getEntitySubtype() === subtype;
 
-    getScale() {
+    getScale(): { x: number; y: number; z: number } {
         return {
             x: this.body.scale.x,
             y: this.body.scale.y,
@@ -642,7 +735,7 @@ export default class Entity extends EventDispatcher {
         };
     }
 
-    setScale(howbig) {
+    setScale(howbig: Vector3Like): void {
         if (this.hasBody()) {
             const scale = {
                 ...this.getScale(),
@@ -661,13 +754,13 @@ export default class Entity extends EventDispatcher {
         }
     }
 
-    getQuaternion() {
+    getQuaternion(): Quaternion | undefined {
         if (this.hasBody()) {
             return this.getBody().quaternion.clone();
         }
     }
 
-    setQuaternion({ x, y, z, w }) {
+    setQuaternion({ x, y, z, w }: QuaternionLike): void {
         // Ensure values are numbers (not strings) to prevent rendering issues
         const qx = Number(x) || 0;
         const qy = Number(y) || 0;
@@ -678,18 +771,18 @@ export default class Entity extends EventDispatcher {
 
         // Update matrix world and skeleton for skinned meshes
         this.getBody().updateMatrixWorld(true);
-        this.getBody().traverse(child => {
+        this.getBody().traverse((child: any) => {
             if (child.isSkinnedMesh && child.skeleton) {
                 child.skeleton.update();
             }
         });
     }
 
-    getPosition() {
+    getPosition(): Vector3 {
         return this.getBody().position.clone();
     }
 
-    setPosition(where) {
+    setPosition(where: Vector3Like): void {
         if (this.hasBody()) {
             const { x, y, z } = this.getPosition();
             const position = {
@@ -711,7 +804,7 @@ export default class Entity extends EventDispatcher {
 
             // For skinned meshes, we need to rebind the skeleton after position change
             // The bindMatrix captures where the mesh was when bound, so we need to update it
-            this.getBody().traverse(child => {
+            this.getBody().traverse((child: any) => {
                 if (child.isSkinnedMesh && child.skeleton) {
                     // Rebind with current matrix to update the bind pose
                     child.bind(child.skeleton, child.matrixWorld);
@@ -720,11 +813,11 @@ export default class Entity extends EventDispatcher {
         }
     }
 
-    getRotation() {
+    getRotation(): Euler {
         return this.getBody().rotation.clone();
     }
 
-    setRotation(how) {
+    setRotation(how: Vector3Like): void {
         if (this.hasBody()) {
             const { x, y, z } = this.getRotation();
             const rotation = {
@@ -746,7 +839,7 @@ export default class Entity extends EventDispatcher {
         }
     }
 
-    getWorldTransform() {
+    getWorldTransform(): WorldTransform {
         const position = this.getBody().getWorldPosition(new Vector3());
         const quaternion = this.getBody().getWorldQuaternion(new Quaternion(0, 0, 0, 1));
         const rotation = new Euler(0, 0, 0, "XYZ").setFromQuaternion(quaternion, "XYZ");
@@ -758,21 +851,21 @@ export default class Entity extends EventDispatcher {
         };
     }
 
-    setWorldTransform(worldTransform) {
+    setWorldTransform(worldTransform: { position: Vector3; quaternion: Quaternion }): void {
         const { position, quaternion } = worldTransform;
         this.getBody().position.copy(position);
         this.getBody().quaternion.copy(quaternion);
 
         // Update matrix world and skeleton for skinned meshes
         this.getBody().updateMatrixWorld(true);
-        this.getBody().traverse(child => {
+        this.getBody().traverse((child: any) => {
             if (child.isSkinnedMesh && child.skeleton) {
                 child.skeleton.update();
             }
         });
     }
 
-    translate({ x = 0, y = 0, z = 0 }) {
+    translate({ x = 0, y = 0, z = 0 }: Vector3Like): void {
         if (this.hasBody()) {
             this.body.translateX(x);
             this.body.translateY(y);
@@ -783,31 +876,43 @@ export default class Entity extends EventDispatcher {
         }
     }
 
-    scaleTo(scale = this.getScale(), time = 250, options = {}) {
+    scaleTo(
+        scale: Vector3Like = this.getScale(),
+        time = 250,
+        options: TweenOptions = {},
+    ): Promise<any> {
         const { x, y, z } = this.getScale();
         const target = { x, y, z, ...scale };
-        const onUpdate = value => !this.isDisposed() && this.setScale(value);
+        const onUpdate = (value: Vector3Like) => !this.isDisposed() && this.setScale(value);
 
         return tweenTo({ x, y, z }, target, { ...options, time, onUpdate });
     }
 
-    rotateTo(rotation = this.getRotation(), time = 250, options = {}) {
+    rotateTo(
+        rotation: Vector3Like = this.getRotation(),
+        time = 250,
+        options: TweenOptions = {},
+    ): Promise<any> {
         const { x, y, z } = this.getRotation();
         const target = { x, y, z, ...rotation };
-        const onUpdate = value => !this.isDisposed() && this.setRotation(value);
+        const onUpdate = (value: Vector3Like) => !this.isDisposed() && this.setRotation(value);
 
         return tweenTo({ x, y, z }, target, { ...options, time, onUpdate });
     }
 
-    goTo(position = this.getPosition(), time = 250, options = {}) {
+    goTo(
+        position: Vector3Like = this.getPosition(),
+        time = 250,
+        options: TweenOptions = {},
+    ): Promise<any> {
         const { x, y, z } = this.getPosition();
         const target = { x, y, z, ...position };
-        const onUpdate = value => !this.isDisposed() && this.setPosition(value);
+        const onUpdate = (value: Vector3Like) => !this.isDisposed() && this.setPosition(value);
 
         return tweenTo({ x, y, z }, target, { ...options, time, onUpdate });
     }
 
-    setUuid = uuid => {
+    setUuid = (uuid: string): void => {
         if (uuid) {
             const oldUuid = this.body.uuid;
             this.body.uuid = uuid;
@@ -825,23 +930,24 @@ export default class Entity extends EventDispatcher {
         }
     };
 
-    uuid() {
+    uuid(): string {
         return this.body.uuid;
     }
 
-    setId() {
+    // TODO(ts): setId sets nothing; it returns the body id like id()
+    setId(): number {
         return this.body.id;
     }
 
-    id() {
+    id(): number {
         return this.body.id;
     }
 
-    setVisible(flag = true) {
+    setVisible(flag = true): void {
         this.getBody().visible = flag;
     }
 
-    equals(entity) {
+    equals(entity: any): boolean {
         try {
             return entity.uuid ? this.uuid() === entity.uuid() : false;
         } catch {
@@ -849,15 +955,15 @@ export default class Entity extends EventDispatcher {
         }
     }
 
-    setName(name) {
+    setName(name: string): void {
         this.name = name;
     }
 
-    getName() {
+    getName(): string {
         return this.name;
     }
 
-    setData(key, value) {
+    setData(key: string, value: any): void {
         if (this.getBody().userData) {
             if (key && value) {
                 this.getBody().userData[key] = value;
@@ -869,7 +975,7 @@ export default class Entity extends EventDispatcher {
         }
     }
 
-    getData(key) {
+    getData(key?: string): any {
         if (this.getBody().userData) {
             if (key) {
                 return this.getBody().userData[key];
@@ -883,7 +989,7 @@ export default class Entity extends EventDispatcher {
         }
     }
 
-    mapScriptsToJSON() {
+    mapScriptsToJSON(): ScriptJSON[] {
         return this.allScripts().map(({ name, options = {}, script }) => ({
             name,
             options,
@@ -891,7 +997,7 @@ export default class Entity extends EventDispatcher {
         }));
     }
 
-    toJSON(parseJSON = false) {
+    toJSON(parseJSON = false): EntityJSON {
         if (this.isSerializable()) {
             const position = this.getPosition();
             const rotation = this.getRotation();

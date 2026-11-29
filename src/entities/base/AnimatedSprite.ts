@@ -1,14 +1,24 @@
 import Element from "../Element";
 import { ENTITY_TYPES } from "../constants";
+// TODO(ts): AnimatedSprite is unused and broken: three 0.126 exports neither THREESprite nor
+// SpriteNodeMaterial, and Images.get is an instance method called here on the class.
 import { Images } from "../../images/Images";
+import type { ElementOptions } from "../Element";
+import type { EntityJSON } from "../Entity";
 
+// @ts-expect-error TODO(ts): see above, these names are not exported by three
 import { THREESprite, SpriteNodeMaterial } from "three";
 
 export default class AnimatedSprite extends Element {
-    constructor(width = 20, height = 20, spriteTexture, options = {}) {
+    declare width: number;
+    declare height: number;
+    declare spriteTexture: string;
+
+    constructor(width = 20, height = 20, spriteTexture?: string, options: ElementOptions = {}) {
         super(options);
 
         const material = new SpriteNodeMaterial({
+            // @ts-expect-error TODO(ts): Images.get is not static
             map: Images.get(spriteTexture),
             ...options,
         });
@@ -26,7 +36,7 @@ export default class AnimatedSprite extends Element {
         this.setEntitySubtype(ENTITY_TYPES.SPRITE.SUBTYPES.ANIMATED_SPRITE);
     }
 
-    toJSON(parseJSON = false) {
+    toJSON(parseJSON = false): EntityJSON {
         if (this.isSerializable()) {
             return {
                 ...super.toJSON(parseJSON),
@@ -37,7 +47,7 @@ export default class AnimatedSprite extends Element {
         }
     }
 
-    static create(data = {}) {
+    static create(data: any = {}): AnimatedSprite {
         const { width, height, spriteTexture, options } = data;
 
         return new AnimatedSprite(width, height, spriteTexture, options);

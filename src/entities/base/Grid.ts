@@ -6,10 +6,10 @@ import Color from "../../lib/Color";
 
 export default class Grid extends Element {
     constructor(
-        size,
-        division,
-        color1 = Color.randomColor(true),
-        color2 = Color.randomColor(true),
+        size?: number,
+        division?: number,
+        color1: string | number = Color.randomColor(true),
+        color2: string | number = Color.randomColor(true),
     ) {
         const options = {
             size,
@@ -31,5 +31,5 @@ export default class Grid extends Element {
         this.setEntitySubtype(ENTITY_TYPES.HELPER.SUBTYPES.GRID);
     }
 
-    update() {}
+    update(): void {}
 }

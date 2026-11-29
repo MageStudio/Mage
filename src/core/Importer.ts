@@ -42,6 +42,7 @@ import Skybox from "../fx/scenery/Skybox";
 import Water from "../fx/materials/Water";
 import MirrorElement from "../fx/materials/MirrorElement";
 import Element from "../entities/Element";
+import type Entity from "../entities/Entity";
 import { Object3D } from "three";
 import Universe from "./universe";
 import Images from "../images/Images";
@@ -559,7 +560,8 @@ export class Importer {
                 if (cameraData.tags) gameCamera.addTags(cameraData.tags);
 
                 // Add to Scene.elements so it appears in hierarchy
-                Scene.add(gameCamera.getBody(), gameCamera);
+                // (cast: Camera.getPosition's return type does not match Entity's, see its TODO(ts))
+                Scene.add(gameCamera.getBody(), gameCamera as unknown as Entity);
 
                 // Optionally apply game camera settings to the scene's rendering camera.
                 // Callers can set options.applyToSceneCamera = false to keep the scene camera unchanged.

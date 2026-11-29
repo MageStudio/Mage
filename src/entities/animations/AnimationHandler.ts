@@ -1,11 +1,35 @@
 import { AnimationMixer, AnimationClip, LoopRepeat, LoopOnce, EventDispatcher } from "three";
+import type { AnimationAction, AnimationActionLoopStyles, Object3D } from "three";
 import { ENTITY_EVENTS } from "../constants";
 import { ANIMATION_NOT_FOUND } from "../../lib/messages";
 
 const DEFAULT_BLEND_DURATION = 0.3;
 
+// An animation clip's name, or its index in the animations list.
+export type AnimationId = string | number;
+
+export interface PlayAnimationOptions {
+    loop?: AnimationActionLoopStyles;
+    blendDuration?: number;
+    timeScale?: number;
+    weight?: number;
+    clampWhenFinished?: boolean;
+    warp?: boolean;
+}
+
+export interface FadeToAnimationOptions {
+    duration?: number;
+    loop?: AnimationActionLoopStyles;
+}
+
 export default class AnimationHandler extends EventDispatcher {
-    constructor(mesh, animations = []) {
+    declare mixer: AnimationMixer;
+    declare animations: AnimationClip[];
+    declare isPlaying: boolean;
+    declare currentAction: AnimationAction | null;
+    declare activeActions: Map<AnimationId, AnimationAction>;
+
+    constructor(mesh: Object3D, animations: AnimationClip[] = []) {
         super();
         this.mixer = new AnimationMixer(mesh);
         this.animations = animations;
@@ -15,7 +39,7 @@ export default class AnimationHandler extends EventDispatcher {
         this.addEventsListeners();
     }
 
-    addEventsListeners() {
+    addEventsListeners(): void {
         this.mixer.addEventListener(
             "loop",
             this.getAnimationEventHandler(ENTITY_EVENTS.ANIMATION.LOOP),
@@ -27,8 +51,8 @@ export default class AnimationHandler extends EventDispatcher {
     }
 
     getAnimationEventHandler =
-        type =>
-        ({ action, direction }) => {
+        (type: string) =>
+        ({ action, direction }: any): void => {
             this.dispatchEvent({
                 type,
                 action,
@@ -36,8 +60,8 @@ export default class AnimationHandler extends EventDispatcher {
             });
         };
 
-    getAction(id) {
-        let action;
+    getAction(id: AnimationId): AnimationClip | undefined {
+        let action: AnimationClip;
 
         if (typeof id === "number") {
             action = this.animations[id];
@@ -48,16 +72,16 @@ export default class AnimationHandler extends EventDispatcher {
         return action;
     }
 
-    getAvailableAnimations() {
+    getAvailableAnimations(): string[] {
         return this.animations.map(({ name }) => name);
     }
 
-    stopAll() {
+    stopAll(): void {
         this.mixer.stopAllAction();
         this.isPlaying = false;
     }
 
-    stopCurrentAnimation() {
+    stopCurrentAnimation(): void {
         if (this.currentAction) {
             this.currentAction.stop();
         }
@@ -70,7 +94,7 @@ export default class AnimationHandler extends EventDispatcher {
      * @param {string|number} id - Animation name or index
      * @param {number} fadeOutDuration - Duration to fade out (0 for immediate stop)
      */
-    stopAnimation(id, fadeOutDuration = 0) {
+    stopAnimation(id: AnimationId, fadeOutDuration = 0): void {
         const clip = this.getAction(id);
         if (!clip) return;
 
@@ -98,7 +122,7 @@ export default class AnimationHandler extends EventDispatcher {
      * @param {number} options.weight - Animation weight for layered blending (0-1)
      * @param {boolean} options.clampWhenFinished - Keep last frame when finished (for LoopOnce)
      */
-    playAnimation(id, options = {}) {
+    playAnimation(id: AnimationId, options: PlayAnimationOptions = {}): AnimationAction | null {
         const clip = this.getAction(id);
         if (!clip) {
             console.warn(ANIMATION_NOT_FOUND);
@@ -124,6 +148,7 @@ export default class AnimationHandler extends EventDispatcher {
 
             action
                 .reset()
+                // @ts-expect-error TODO(ts): @types/three 0.126 requires setLoop's repetitions; three defaults it to Infinity
                 .setLoop(loop)
                 .setEffectiveTimeScale(timeScale)
                 .setEffectiveWeight(weight);
@@ -146,7 +171,7 @@ export default class AnimationHandler extends EventDispatcher {
      * @param {number} options.timeScale - Playback speed
      * @param {boolean} options.warp - Whether to warp time scales during blend
      */
-    crossFadeTo(id, options = {}) {
+    crossFadeTo(id: AnimationId, options: PlayAnimationOptions = {}): AnimationAction | null {
         const clip = this.getAction(id);
         if (!clip) {
             console.warn(ANIMATION_NOT_FOUND);
@@ -171,6 +196,7 @@ export default class AnimationHandler extends EventDispatcher {
         this.currentAction = newAction;
         this.activeActions.set(id, newAction);
 
+        // @ts-expect-error TODO(ts): @types/three 0.126 requires setLoop's repetitions; three defaults it to Infinity
         newAction.reset().setLoop(loop).setEffectiveTimeScale(timeScale).setEffectiveWeight(1);
 
         if (loop === LoopOnce) {
@@ -196,7 +222,10 @@ export default class AnimationHandler extends EventDispatcher {
     /**
      * Legacy method - kept for backwards compatibility
      */
-    fadeToAnimation(action, { duration = DEFAULT_BLEND_DURATION, loop = LoopRepeat } = {}) {
+    fadeToAnimation(
+        action: AnimationClip,
+        { duration = DEFAULT_BLEND_DURATION, loop = LoopRepeat }: FadeToAnimationOptions = {},
+    ): void {
         const previousAction = this.currentAction;
         this.currentAction = this.mixer.clipAction(action);
 
@@ -209,6 +238,7 @@ export default class AnimationHandler extends EventDispatcher {
             .setEffectiveTimeScale(1)
             .setEffectiveWeight(1)
             .fadeIn(duration)
+            // @ts-expect-error TODO(ts): @types/three 0.126 requires setLoop's repetitions; three defaults it to Infinity
             .setLoop(loop)
             .play();
     }
@@ -219,7 +249,7 @@ export default class AnimationHandler extends EventDispatcher {
      * @param {number} weight - Weight value (0-1)
      * @param {number} fadeDuration - Optional fade duration to reach target weight
      */
-    setAnimationWeight(id, weight, fadeDuration = 0) {
+    setAnimationWeight(id: AnimationId, weight: number, fadeDuration = 0): void {
         const clip = this.getAction(id);
         if (!clip) return;
 
@@ -237,7 +267,8 @@ export default class AnimationHandler extends EventDispatcher {
             };
 
             // This will be called in the update loop
-            action._weightUpdateFn = updateWeight;
+            (action as AnimationAction & { _weightUpdateFn?: () => void })._weightUpdateFn =
+                updateWeight;
         } else {
             action.setEffectiveWeight(weight);
         }
@@ -248,7 +279,7 @@ export default class AnimationHandler extends EventDispatcher {
      * @param {string|number} id - Animation name or index
      * @param {number} timeScale - Speed multiplier (1 = normal)
      */
-    setAnimationTimeScale(id, timeScale) {
+    setAnimationTimeScale(id: AnimationId, timeScale: number): void {
         const clip = this.getAction(id);
         if (!clip) return;
 
@@ -261,7 +292,7 @@ export default class AnimationHandler extends EventDispatcher {
      * @param {string|number} id - Animation name or index
      * @returns {number} Current time in seconds
      */
-    getAnimationTime(id) {
+    getAnimationTime(id: AnimationId): number {
         const clip = this.getAction(id);
         if (!clip) return 0;
 
@@ -274,7 +305,7 @@ export default class AnimationHandler extends EventDispatcher {
      * @param {string|number} id - Animation name or index
      * @param {number} time - Time in seconds
      */
-    setAnimationTime(id, time) {
+    setAnimationTime(id: AnimationId, time: number): void {
         const clip = this.getAction(id);
         if (!clip) return;
 
@@ -287,7 +318,7 @@ export default class AnimationHandler extends EventDispatcher {
      * @param {string|number} id - Animation name or index
      * @returns {boolean}
      */
-    isAnimationPlaying(id) {
+    isAnimationPlaying(id: AnimationId): boolean {
         const clip = this.getAction(id);
         if (!clip) return false;
 
@@ -300,12 +331,12 @@ export default class AnimationHandler extends EventDispatcher {
      * @param {string|number} id - Animation name or index
      * @returns {number} Duration in seconds
      */
-    getAnimationDuration(id) {
+    getAnimationDuration(id: AnimationId): number {
         const clip = this.getAction(id);
         return clip ? clip.duration : 0;
     }
 
-    update(dt) {
+    update(dt: number): void {
         this.mixer.update(dt);
     }
 }

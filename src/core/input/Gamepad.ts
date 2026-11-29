@@ -149,7 +149,7 @@ export default class Gamepad extends Pausable() {
         });
     }
 
-    transformGamepadsForEvent = () =>
+    transformGamepadsForEvent = (): Record<string, any> =>
         Object.keys(this.gamepads).reduce((acc, index) => {
             const { index: gamepadIndex, connected, timestamp, id, mapping } = this.gamepads[index];
 

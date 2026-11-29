@@ -2,14 +2,21 @@ import { CylinderGeometry, MeshBasicMaterial } from "three";
 import Element from "../Element";
 import { ENTITY_TYPES } from "../constants";
 import Color from "../../lib/Color";
+import type { ElementOptions } from "../Element";
+import type { EntityJSON } from "../Entity";
 
 export default class Cylinder extends Element {
+    declare radiusTop: number;
+    declare radiusBottom: number;
+    declare height: number;
+    declare color: string | number;
+
     constructor(
         radiusTop = 10,
         radiusBottom = 10,
         height = 10,
-        color = Color.randomColor(true),
-        options = {},
+        color: string | number = Color.randomColor(true),
+        options: ElementOptions = {},
     ) {
         const segments = 32;
 
@@ -38,7 +45,7 @@ export default class Cylinder extends Element {
         this.setEntitySubtype(ENTITY_TYPES.MESH.SUBTYPES.CYLINDER);
     }
 
-    toJSON(parseJSON = false) {
+    toJSON(parseJSON = false): EntityJSON {
         if (this.isSerializable()) {
             return {
                 ...super.toJSON(parseJSON),
@@ -50,7 +57,7 @@ export default class Cylinder extends Element {
         }
     }
 
-    static create(data = {}) {
+    static create(data: any = {}): Cylinder {
         const { radiusTop, radiusBottom, height, color, options } = data;
 
         return new Cylinder(radiusTop, radiusBottom, height, color, options);

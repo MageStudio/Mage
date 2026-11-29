@@ -2,9 +2,18 @@ import { SphereGeometry, MeshBasicMaterial } from "three";
 import Element from "../Element";
 import { ENTITY_TYPES } from "../constants";
 import Color from "../../lib/Color";
+import type { ElementOptions } from "../Element";
+import type { EntityJSON } from "../Entity";
 
 export default class Sphere extends Element {
-    constructor(radius = 10, color = Color.randomColor(true), options = {}) {
+    declare radius: number;
+    declare color: string | number;
+
+    constructor(
+        radius = 10,
+        color: string | number = Color.randomColor(true),
+        options: ElementOptions = {},
+    ) {
         super({
             radius,
             color,
@@ -28,7 +37,7 @@ export default class Sphere extends Element {
         this.setEntitySubtype(ENTITY_TYPES.MESH.SUBTYPES.SPHERE);
     }
 
-    toJSON(parseJSON = false) {
+    toJSON(parseJSON = false): EntityJSON {
         if (this.isSerializable()) {
             return {
                 ...super.toJSON(parseJSON),
@@ -38,7 +47,7 @@ export default class Sphere extends Element {
         }
     }
 
-    static create(data = {}) {
+    static create(data: any = {}): Sphere {
         return new Sphere(data.radius, data.color, data.options);
     }
 }

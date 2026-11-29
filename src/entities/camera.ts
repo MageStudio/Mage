@@ -1,4 +1,5 @@
 import { PerspectiveCamera, Vector3, CameraHelper } from "three";
+import type { EntityOptions, EntityJSON, Vector3Like } from "./Entity";
 import config from "../core/config";
 import Scene from "../core/Scene";
 import { ENTITY_TYPES } from "./constants";
@@ -6,8 +7,30 @@ import Entity from "./Entity";
 import HelperSprite from "./base/HelperSprite";
 import { TAGS } from "../lib/constants";
 
+export interface CameraOptions extends EntityOptions {
+    fov?: number;
+    ratio?: number;
+    near?: number;
+    far?: number;
+}
+
+export interface CameraHelperOptions {
+    holderName?: string;
+    holderSize?: number;
+}
+
+export interface CameraSetPositionOptions {
+    // false leaves the editor holder sprite where it is
+    updateHolder?: boolean;
+}
+
 export default class Camera extends Entity {
-    constructor(options = {}) {
+    declare body: PerspectiveCamera & Record<string, any>;
+    declare isUsingHelper: boolean;
+    declare holder: HelperSprite | null;
+    declare helper: CameraHelper | null;
+
+    constructor(options: CameraOptions = {}) {
         const {
             name = "Main PerspectiveCamera",
             fov = config.camera().fov,
@@ -35,15 +58,15 @@ export default class Camera extends Entity {
         this.helper = null;
     }
 
-    hasHolder() {
+    hasHolder(): boolean {
         return !!this.holder;
     }
 
-    usingHelper() {
+    usingHelper(): boolean {
         return this.isUsingHelper;
     }
 
-    addHolder(name = "cameraholder", size = 0.05) {
+    addHolder(name = "cameraholder", size = 0.05): boolean {
         const holderSprite = new HelperSprite(size, size, name, { name });
 
         if (holderSprite) {
@@ -54,7 +77,8 @@ export default class Camera extends Entity {
             holderSprite.setPosition(this.getPosition());
             holderSprite.addTags([TAGS.HELPER, TAGS.CAMERA_HELPER, name]);
 
-            holderSprite.setHelperTarget(this);
+            // cast: Camera.getPosition does not match Entity.getPosition, see its TODO(ts)
+            holderSprite.setHelperTarget(this as unknown as Entity);
 
             this.holder = holderSprite;
 
@@ -65,7 +89,7 @@ export default class Camera extends Entity {
         return false;
     }
 
-    addHelpers({ holderName = "cameraholder", holderSize = 0.05 } = {}) {
+    addHelpers({ holderName = "cameraholder", holderSize = 0.05 }: CameraHelperOptions = {}): void {
         // Add THREE.js CameraHelper for visual feedback
         this.helper = new CameraHelper(this.getBody());
 
@@ -76,7 +100,7 @@ export default class Camera extends Entity {
         this.helper.renderOrder = 999;
 
         // Helper function to set depth properties on materials
-        const setMaterialDepth = material => {
+        const setMaterialDepth = (material: any): void => {
             if (!material) return;
             const mats = Array.isArray(material) ? material : [material];
             mats.forEach(mat => {
@@ -90,7 +114,7 @@ export default class Camera extends Entity {
         setMaterialDepth(this.helper.material);
 
         // Also apply to all children
-        this.helper.traverse(child => {
+        this.helper.traverse((child: any) => {
             child.layers.set(1);
             child.renderOrder = 999;
             setMaterialDepth(child.material);
@@ -104,7 +128,8 @@ export default class Camera extends Entity {
         this.isUsingHelper = true;
     }
 
-    getPosition() {
+    // @ts-expect-error TODO(ts): returns a plain {x, y, z}, not the Vector3 that Entity.getPosition returns
+    getPosition(): { x: number; y: number; z: number } {
         return {
             x: this.body.position.x,
             y: this.body.position.y,
@@ -112,7 +137,7 @@ export default class Camera extends Entity {
         };
     }
 
-    getDirection() {
+    getDirection(): { x: number; y: number; z: number } {
         const vector = new Vector3();
         const { x, y, z } = this.getBody().getWorldDirection(vector);
 
@@ -123,12 +148,12 @@ export default class Camera extends Entity {
         };
     }
 
-    lookAt(position = {}) {
+    lookAt(position: Vector3Like = {}): void {
         const { x = 0, y = 0, z = 0 } = position;
         this.body.lookAt(x, y, z);
     }
 
-    setPosition(where, { updateHolder = true } = {}) {
+    setPosition(where: Vector3Like, { updateHolder = true }: CameraSetPositionOptions = {}): void {
         const currentPos = this.getPosition();
         const position = {
             x: currentPos.x,
@@ -148,7 +173,8 @@ export default class Camera extends Entity {
         }
     }
 
-    update(dt) {
+    update(dt: number): void {
+        // eslint-disable-next-line @typescript-eslint/no-unused-expressions
         super.update && super.update(dt);
 
         // Update the THREE.js CameraHelper
@@ -178,40 +204,40 @@ export default class Camera extends Entity {
         }
     }
 
-    getFov() {
+    getFov(): number {
         return this.getBody().fov;
     }
 
-    setFov(fov) {
+    setFov(fov: number): void {
         const num = Number(fov);
         const numericFov = Number.isFinite(num) ? num : 75;
         this.getBody().fov = numericFov;
         this.getBody().updateProjectionMatrix();
     }
 
-    getNear() {
+    getNear(): number {
         return this.getBody().near;
     }
 
-    setNear(near) {
+    setNear(near: number): void {
         const num = Number(near);
         const numericNear = Number.isFinite(num) ? num : 0.1;
         this.getBody().near = numericNear;
         this.getBody().updateProjectionMatrix();
     }
 
-    getFar() {
+    getFar(): number {
         return this.getBody().far;
     }
 
-    setFar(far) {
+    setFar(far: number): void {
         const num = Number(far);
         const numericFar = Number.isFinite(num) ? num : 3000000;
         this.getBody().far = numericFar;
         this.getBody().updateProjectionMatrix();
     }
 
-    toJSON(parseJSON = false) {
+    toJSON(parseJSON = false): EntityJSON {
         if (this.isSerializable()) {
             // Sync position from holder before serializing to ensure the
             // serialized position matches the holder (which the user drags).

@@ -3,12 +3,24 @@ import { ENTITY_TYPES } from "../constants";
 
 import { PlaneGeometry, DoubleSide, Vector3, MeshBasicMaterial } from "three";
 import Color from "../../lib/Color";
+import type { ElementOptions } from "../Element";
+import type { EntityJSON } from "../Entity";
+import type { Vector3Like } from "../Entity";
 
 const UP = new Vector3(0, 1, 0);
 const DOWN = new Vector3(0, -1, 0);
 
 export default class Plane extends Element {
-    constructor(height, width, color = Color.randomColor(true), options = {}) {
+    declare height: number;
+    declare width: number;
+    declare color: string | number;
+
+    constructor(
+        height?: number,
+        width?: number,
+        color: string | number = Color.randomColor(true),
+        options: ElementOptions = {},
+    ) {
         super({
             height,
             width,
@@ -30,14 +42,14 @@ export default class Plane extends Element {
         this.setEntitySubtype(ENTITY_TYPES.MESH.SUBTYPES.PLANE);
     }
 
-    static get UP() {
+    static get UP(): Vector3 {
         return UP;
     }
-    static get DOWN() {
+    static get DOWN(): Vector3 {
         return DOWN;
     }
 
-    toJSON(parseJSON = false) {
+    toJSON(parseJSON = false): EntityJSON {
         if (this.isSerializable()) {
             return {
                 ...super.toJSON(parseJSON),
@@ -48,13 +60,13 @@ export default class Plane extends Element {
         }
     }
 
-    face(direction) {
+    face(direction: Vector3Like): void {
         const vector = new Vector3(direction.x, direction.y, direction.z);
 
         this.body.lookAt(vector);
     }
 
-    static create(data = {}) {
+    static create(data: any = {}): Plane {
         return new Plane(data.height, data.width, data.color, data.options);
     }
 }

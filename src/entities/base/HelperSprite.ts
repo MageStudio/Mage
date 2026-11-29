@@ -1,8 +1,19 @@
 import { ENTITY_TYPES } from "../constants";
 import Sprite from "./Sprite";
+import type Entity from "../Entity";
+import type { SpriteOptions } from "./Sprite";
 
 export default class HelperSprite extends Sprite {
-    constructor(...options) {
+    declare helperTarget: Entity | undefined;
+
+    constructor(
+        ...options: [
+            width?: number,
+            height?: number,
+            spriteTexture?: string,
+            options?: SpriteOptions,
+        ]
+    ) {
         super(...options);
 
         this.helperTarget = undefined;
@@ -16,11 +27,11 @@ export default class HelperSprite extends Sprite {
         }
     }
 
-    setHelperTarget(element) {
+    setHelperTarget(element: Entity): void {
         this.helperTarget = element;
     }
 
-    getHelperTarget() {
+    getHelperTarget(): Entity | undefined {
         return this.helperTarget;
     }
 }
