@@ -42,10 +42,10 @@ import {
     sRGBEncoding,
 } from "three";
 import * as fflate from "../lib/fflate.js";
-import { NURBSCurve } from "./curves/NURBSCurve.js";
+import { NURBSCurve } from "./curves/NURBSCurve";
 import { NOOP } from "../lib/functions";
-import RequirementsTracer, { MODELS_REQUIREMENTS } from "./RequirementsTracer.js";
-import { isAbsoluteURL } from "./utils.js";
+import RequirementsTracer, { MODELS_REQUIREMENTS } from "./RequirementsTracer";
+import { isAbsoluteURL } from "./utils";
 import env from "../env";
 
 /**

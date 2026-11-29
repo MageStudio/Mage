@@ -13,6 +13,7 @@ import {
     PointsMaterial,
     Vector3,
 } from "three";
+import type { LoadingManager } from "three";
 
 // o object_name | g group_name
 const _object_pattern = /^[og]\s*(.+)?/;
@@ -84,7 +85,7 @@ function ParserState() {
                         this.materials.splice(previous.index, 1);
                     }
 
-                    const material = {
+                    const material: any = {
                         index: this.materials.length,
                         name: name || "",
                         mtllib:
@@ -98,7 +99,7 @@ function ParserState() {
                         inherited: false,
 
                         clone: function (index) {
-                            const cloned = {
+                            const cloned: any = {
                                 index: typeof index === "number" ? index : this.index,
                                 name: this.name,
                                 mtllib: this.mtllib,
@@ -360,13 +361,16 @@ function ParserState() {
 //
 
 class OBJLoader extends Loader {
-    constructor(manager) {
+    declare materials: any;
+
+    constructor(manager?: LoadingManager) {
         super(manager);
 
         this.materials = null;
     }
 
-    load(url, onLoad, onProgress, onError) {
+    load(url: string, onLoad?: any, onProgress?: any, onError?: any) {
+        // eslint-disable-next-line @typescript-eslint/no-this-alias
         const scope = this;
 
         const loader = new FileLoader(this.manager);
@@ -377,7 +381,7 @@ class OBJLoader extends Loader {
             url,
             function (text) {
                 try {
-                    onLoad(scope.parse(text));
+                    onLoad(scope.parse(text as string));
                 } catch (e) {
                     if (onError) {
                         onError(e);
@@ -393,14 +397,14 @@ class OBJLoader extends Loader {
         );
     }
 
-    setMaterials(materials) {
+    setMaterials(materials: any) {
         this.materials = materials;
 
         return this;
     }
 
-    parse(text) {
-        const state = new ParserState();
+    parse(text: string) {
+        const state = new (ParserState as any)();
 
         if (text.indexOf("\r\n") !== -1) {
             // This is faster than String.split with regex that splits on both
@@ -583,7 +587,7 @@ class OBJLoader extends Loader {
 
         state.finalize();
 
-        const container = new Group();
+        const container: any = new Group();
         container.materialLibraries = [].concat(state.materialLibraries);
 
         const hasPrimitives = !(

@@ -10,18 +10,22 @@ import {
     TextureLoader,
     Vector2,
 } from "three";
+import type { LoadingManager } from "three";
 
 /**
  * Loads a Wavefront .mtl file specifying materials
  */
 
 class MTLLoader extends Loader {
-    constructor(manager) {
+    declare options: any;
+    declare materialOptions: any;
+
+    constructor(manager?: LoadingManager) {
         super(manager);
         this.options = {};
     }
 
-    setOptions(options) {
+    setOptions(options: any) {
         this.options = options;
     }
 
@@ -39,6 +43,7 @@ class MTLLoader extends Loader {
      * you must call setResourcePath() explicitly prior to load.
      */
     load(url, onLoad, onProgress, onError) {
+        // eslint-disable-next-line @typescript-eslint/no-this-alias
         const scope = this;
 
         const path = this.path === "" ? LoaderUtils.extractUrlBase(url) : this.path;
@@ -67,7 +72,7 @@ class MTLLoader extends Loader {
         );
     }
 
-    setMaterialOptions(value) {
+    setMaterialOptions(value: any) {
         this.materialOptions = value;
         return this;
     }
@@ -149,7 +154,19 @@ class MTLLoader extends Loader {
  */
 
 class MaterialCreator {
-    constructor(baseUrl = "", options = {}) {
+    declare baseUrl: string;
+    declare options: any;
+    declare materialsInfo: any;
+    declare materials: any;
+    declare materialsArray: any[];
+    declare nameLookup: any;
+    declare texturePath: any;
+    declare crossOrigin: any;
+    declare side: any;
+    declare wrap: any;
+    declare manager: any;
+
+    constructor(baseUrl = "", options: any = {}) {
         this.baseUrl = baseUrl;
         this.options = options;
         this.materialsInfo = {};
@@ -164,28 +181,28 @@ class MaterialCreator {
         this.wrap = this.options.wrap !== undefined ? this.options.wrap : RepeatWrapping;
     }
 
-    setTexturePath(value) {
+    setTexturePath(value: any) {
         this.texturePath = value;
         return this;
     }
 
-    setCrossOrigin(value) {
+    setCrossOrigin(value: any) {
         this.crossOrigin = value;
         return this;
     }
 
-    setManager(value) {
+    setManager(value: any) {
         this.manager = value;
     }
 
-    setMaterials(materialsInfo) {
+    setMaterials(materialsInfo: any) {
         this.materialsInfo = this.convert(materialsInfo);
         this.materials = {};
         this.materialsArray = [];
         this.nameLookup = {};
     }
 
-    convert(materialsInfo) {
+    convert(materialsInfo: any) {
         if (!this.options) return materialsInfo;
 
         const converted = {};
@@ -267,12 +284,13 @@ class MaterialCreator {
         return this.materials[materialName];
     }
 
-    createMaterial_(materialName) {
+    createMaterial_(materialName: string) {
         // Create material
 
+        // eslint-disable-next-line @typescript-eslint/no-this-alias
         const scope = this;
         const mat = this.materialsInfo[materialName];
-        const params = {
+        const params: any = {
             name: materialName,
             side: this.side,
         };
@@ -411,8 +429,8 @@ class MaterialCreator {
         return this.materials[materialName];
     }
 
-    getTextureParams(value, matParams) {
-        const texParams = {
+    getTextureParams(value: string, matParams: any) {
+        const texParams: any = {
             scale: new Vector2(1, 1),
             offset: new Vector2(0, 0),
         };
@@ -445,7 +463,7 @@ class MaterialCreator {
         return texParams;
     }
 
-    loadTexture(url, mapping, onLoad, onProgress, onError) {
+    loadTexture(url: string, mapping?: any, onLoad?: any, onProgress?: any, onError?: any) {
         const manager = this.manager !== undefined ? this.manager : DefaultLoadingManager;
         let loader = manager.getHandler(url);
 
