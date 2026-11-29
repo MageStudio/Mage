@@ -9,7 +9,9 @@
 #
 # EDIT per repo: the `workflow_run.workflows` list and REQUIRED_WORKFLOWS (the CI workflows that run on
 # PRs). A repo with no CI: delete the whole `workflow_run` trigger and set REQUIRED_WORKFLOWS: "".
-# The label name is hard-coded in the two `if:` lines too; keep them in sync with LABEL.
+# The label name is also hard-coded in the two `if:` strings (`contains(... 'pr-automerge')` and
+# `github.event.label.name == 'pr-automerge'`). Set LABEL and both `if:` strings to the config's
+# `auto_merge.label`; keep all three in sync.
 name: factory-automerge
 
 on:
@@ -154,8 +156,8 @@ jobs:
             # Merge, pinned to the head commit. A refusal that can pass on its own (HTTP 405 or 409,
             # "Base branch was modified", "not mergeable" while every check above is green) is retried up
             # to 3 times, after 10, 30 and 60 seconds. Each retry re-reads the PR first and stops if the PR
-            # is no longer open, the head commit changed, or the label is gone: a new push or a removed
-            # label is a decision, not a failure. A merge conflict is never retried.
+            # is no longer open or is a draft, its base or head commit changed, or the label is gone: a new push or
+            # a removed label is a decision, not a failure. A re-read that fails counts as a failed merge. A merge conflict is never retried.
             delays=(10 30 60)
             attempt=0
             result=
@@ -172,9 +174,12 @@ jobs:
                 echo "#$n: merge of $short refused ($out); retry $((attempt + 1)) of 3 in ${delays[$attempt]}s"
                 sleep "${delays[$attempt]}"
                 attempt=$((attempt + 1))
-                pr=$(gh api "repos/$REPO/pulls/$n")
-                if [ "$(jq -r .state <<<"$pr")" != open ] || [ "$(jq -r .head.sha <<<"$pr")" != "$head" ] ||
-                   ! jq -e --arg l "$LABEL" 'any(.labels[]; .name == $l)' <<<"$pr" >/dev/null; then
+                if ! pr=$(gh api "repos/$REPO/pulls/$n" 2>&1); then
+                  out="could not re-read the PR before retrying: $pr"
+                  result=fail
+                elif [ "$(jq -r .state <<<"$pr")" != open ] || [ "$(jq -r .draft <<<"$pr")" != false ] ||
+                     [ "$(jq -r .base.ref <<<"$pr")" != "$default_branch" ] || [ "$(jq -r .head.sha <<<"$pr")" != "$head" ] ||
+                     ! jq -e --arg l "$LABEL" 'any(.labels[]; .name == $l)' <<<"$pr" >/dev/null; then
                   result=stale
                 fi
               fi
@@ -196,7 +201,7 @@ jobs:
               conflict)
                 notify "$n" conflict "$head" "Merge conflict with \`$default_branch\`, so this didn't auto-merge. The factory's picker will merge \`$default_branch\` in and send it back for review."
                 ;;
-              stale) echo "#$n: closed, the head commit changed, or the label was removed while retrying; not merging $short" ;;
+              stale) echo "#$n: closed, draft, retargeted, the head commit changed, or the label was removed while retrying; not merging $short" ;;
               fail) notify "$n" mergefail "$head" "Auto-merge of $short failed: $out" ;;
             esac
           done
