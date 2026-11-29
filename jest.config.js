@@ -8,8 +8,10 @@ module.exports = {
         "**/*.test.js",
     ],
 
+    moduleFileExtensions: ["js", "ts", "json", "jsx", "tsx", "node"],
+
     transform: {
-        "^.+\\.js$": "babel-jest",
+        "^.+\\.[jt]s$": "babel-jest",
     },
 
     moduleNameMapper: {
@@ -23,14 +25,14 @@ module.exports = {
     ],
 
     collectCoverageFrom: [
-        "src/lib/**/*.js",
-        "src/entities/**/*.js",
-        "src/models/**/*.js",
-        "src/physics/**/*.js",
-        "src/images/**/*.js",
-        "!src/lib/fflate.js",
-        "!src/lib/workers.js",
-        "!src/physics/worker/index.js",
+        "src/lib/**/*.{js,ts}",
+        "src/entities/**/*.{js,ts}",
+        "src/models/**/*.{js,ts}",
+        "src/physics/**/*.{js,ts}",
+        "src/images/**/*.{js,ts}",
+        "!src/lib/fflate.{js,ts}",
+        "!src/lib/workers.{js,ts}",
+        "!src/physics/worker/index.{js,ts}",
     ],
 
     testEnvironment: "node",
