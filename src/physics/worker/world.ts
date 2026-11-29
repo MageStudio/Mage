@@ -13,10 +13,12 @@ const requestNextFrame =
     self.mozRequestAnimationFrame ||
     self.oRequestAnimationFrame ||
     self.msRequestAnimationFrame ||
-    function (callback, _element) {
+    function (callback: () => void, _element?: any) {
         self.setTimeout(callback, 1000 / 120);
     };
 class Clock {
+    declare timestamp: number | null;
+
     constructor() {
         this.timestamp = null;
     }
@@ -104,6 +106,19 @@ export const resolveChildUuid = (element, localPoint) => {
 };
 
 export class World {
+    declare elements: Record<string, any>;
+    declare initialised: boolean;
+    declare collisionConfiguration: any;
+    declare dispatcher: any;
+    declare broadphase: any;
+    declare solver: any;
+    declare dynamicsWorld: any;
+    declare requestAnimationFrameId: any;
+    declare clock: Clock;
+    declare paused: boolean;
+    declare fixedTimeStep: number;
+    declare maxSubSteps: number;
+
     constructor() {
         this.elements = {};
         this.initialised = false;
@@ -119,7 +134,7 @@ export class World {
         this.paused = false;
     }
 
-    init = options => {
+    init = (options: Record<string, any>) => {
         const { gravity = GRAVITY, fixedTimeStep = 1 / 60, maxSubSteps = 3 } = options;
 
         this.fixedTimeStep = fixedTimeStep;
@@ -183,7 +198,7 @@ export class World {
     // assignment (DEFAULT/ALL for dynamic bodies, STATIC/~STATIC for static and
     // kinematic ones). Pass them to override that — see the collisionEvents
     // handling in createRigidBody.
-    addRigidBody = (body, group, mask) => {
+    addRigidBody = (body: any, group?: number, mask?: number) => {
         if (group === undefined || mask === undefined) {
             this.dynamicsWorld.addRigidBody(body);
             return;
@@ -255,16 +270,16 @@ export class World {
     };
 
     calculateCollisions = () => {
-        let ammoDispatcher = this.dynamicsWorld.getDispatcher();
-        let numManifolds = ammoDispatcher.getNumManifolds();
+        const ammoDispatcher = this.dynamicsWorld.getDispatcher();
+        const numManifolds = ammoDispatcher.getNumManifolds();
 
         for (let i = 0; i < numManifolds; i++) {
-            let contactManifold = ammoDispatcher.getManifoldByIndexInternal(i);
+            const contactManifold = ammoDispatcher.getManifoldByIndexInternal(i);
 
-            let rb0 = Ammo.castObject(contactManifold.getBody0(), Ammo.btRigidBody);
-            let rb1 = Ammo.castObject(contactManifold.getBody1(), Ammo.btRigidBody);
+            const rb0 = Ammo.castObject(contactManifold.getBody0(), Ammo.btRigidBody);
+            const rb1 = Ammo.castObject(contactManifold.getBody1(), Ammo.btRigidBody);
 
-            let numContacts = contactManifold.getNumContacts();
+            const numContacts = contactManifold.getNumContacts();
 
             // this iteration doesn't have uuids
             if (!rb0.uuid || !rb1.uuid) continue;
@@ -275,23 +290,23 @@ export class World {
             const element0 = this.getElement(rb0.uuid);
             const element1 = this.getElement(rb1.uuid);
 
-            let contacts = [];
+            const contacts = [];
             // Elements that should receive this collision: the two body roots
             // plus, for compounds, the specific child colliders actually hit.
             const targets = new Set([rb0.uuid, rb1.uuid]);
 
             for (let j = 0; j < numContacts; j++) {
-                let contactPoint = contactManifold.getContactPoint(j);
-                let distance = contactPoint.getDistance();
+                const contactPoint = contactManifold.getContactPoint(j);
+                const distance = contactPoint.getDistance();
 
                 if (distance > 0.0) continue;
 
-                let velocity0 = rb0.getLinearVelocity();
-                let velocity1 = rb1.getLinearVelocity();
-                let worldPos0 = contactPoint.get_m_positionWorldOnA();
-                let worldPos1 = contactPoint.get_m_positionWorldOnB();
-                let localPos0 = contactPoint.get_m_localPointA();
-                let localPos1 = contactPoint.get_m_localPointB();
+                const velocity0 = rb0.getLinearVelocity();
+                const velocity1 = rb1.getLinearVelocity();
+                const worldPos0 = contactPoint.get_m_positionWorldOnA();
+                const worldPos1 = contactPoint.get_m_positionWorldOnB();
+                const localPos0 = contactPoint.get_m_localPointA();
+                const localPos1 = contactPoint.get_m_localPointB();
 
                 // Map the contact to the compound child it belongs to (or the
                 // body's own uuid for a plain body) so per-child collision
