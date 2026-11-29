@@ -220,8 +220,19 @@ const DEFAULT_SUN_INCLINATION = 0.49;
 const DEFAULT_SUN_AZIMUTH = 0.205;
 const DEFAULT_SUN_DISTANCE = 100;
 
+export interface SkyOptions {
+    scale?: number;
+    turbidity?: number;
+    rayleigh?: number;
+    mieCoefficient?: number;
+    mieDirectionalG?: number;
+    sunInclination?: number;
+    sunAzimuth?: number;
+    sunDistance?: number;
+}
+
 export default class Sky extends Element {
-    constructor(options = {}) {
+    constructor(options: SkyOptions = {}) {
         const {
             scale = DEFAULT_SCALE,
             turbidity = DEFAULT_TURBIDITY,
@@ -244,7 +255,8 @@ export default class Sky extends Element {
             sunDistance,
         };
 
-        super(cleanedOptions);
+        // TODO(ts): Sky options are not ElementOptions; they are forwarded to Element as-is
+        super(cleanedOptions as any);
 
         const material = new ShaderMaterial({
             fragmentShader: SkyShader.fragmentShader(),

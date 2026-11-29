@@ -6,7 +6,21 @@ import OceanShaders from "../materials/OceanShaders";
 import Skybox from "../scenery/Skybox";
 import Sky from "../scenery/Sky";
 
+export interface ShaderParams {
+    vertex?: string;
+    fragment?: string;
+    options?: any;
+    attributes?: any;
+    uniforms?: any;
+    instance?: any;
+}
+
 export class Shaders {
+    declare map: { [name: string]: any };
+    declare shaders: { [name: string]: any };
+    declare numShaders: number;
+    declare shadersLoaded: number;
+
     constructor() {
         this.map = {
             Atmosphere,
@@ -24,11 +38,11 @@ export class Shaders {
         this.shadersLoaded = 0;
     }
 
-    get = id => {
+    get = (id: string): any => {
         return this.map[id] || false;
     };
 
-    create(name, params) {
+    create(name: string, params: ShaderParams): void {
         this.map[name] = {
             name,
             vertex: params.vertex || "",
@@ -40,7 +54,7 @@ export class Shaders {
         };
     }
 
-    add(name, shader) {
+    add(name: string, shader: any): void {
         this.map[name] = shader;
     }
 }

@@ -2,6 +2,7 @@ import Proton from "three.proton";
 import ProtonParticleEmitter from "./ProtonParticleEmitter";
 import PALETTES from "../../lib/palettes";
 import { ENTITY_TYPES } from "../../entities/constants";
+import type { ProtonParticleEmitterOptions } from "./ProtonParticleEmitter";
 
 const getSnowRate = particleCount =>
     new Proton.Rate(
@@ -25,8 +26,20 @@ const getSnowBehaviours = (drift, colors) => [
     new Proton.RandomDrift(drift, drift / 4, drift, 0.5),
 ];
 
+export interface SnowOptions extends ProtonParticleEmitterOptions {
+    texture?: any;
+    size?: number;
+    strength?: number;
+    area?: number;
+    drift?: number;
+    particleCount?: number;
+    colors?: any[];
+    autoEmit?: boolean;
+    emitWhenEditing?: boolean;
+}
+
 export default class Snow extends ProtonParticleEmitter {
-    constructor(options = {}) {
+    constructor(options: SnowOptions = {}) {
         const {
             texture,
             size = 2,
@@ -66,7 +79,7 @@ export default class Snow extends ProtonParticleEmitter {
         });
     }
 
-    rebuild() {
+    rebuild(): void {
         const config = this.getParticleConfig();
         const {
             texture,
@@ -86,57 +99,57 @@ export default class Snow extends ProtonParticleEmitter {
         });
     }
 
-    setSize(size) {
+    setSize(size: number): void {
         this.particleConfig.size = size;
         this.rebuild();
     }
 
-    getSize() {
+    getSize(): number {
         return this.particleConfig.size;
     }
 
-    setStrength(strength) {
+    setStrength(strength: number): void {
         this.particleConfig.strength = strength;
         this.rebuild();
     }
 
-    getStrength() {
+    getStrength(): number {
         return this.particleConfig.strength;
     }
 
-    setArea(area) {
+    setArea(area: number): void {
         this.particleConfig.area = area;
         this.rebuild();
     }
 
-    getArea() {
+    getArea(): number {
         return this.particleConfig.area;
     }
 
-    setDrift(drift) {
+    setDrift(drift: number): void {
         this.particleConfig.drift = drift;
         this.rebuild();
     }
 
-    getDrift() {
+    getDrift(): number {
         return this.particleConfig.drift;
     }
 
-    setParticleCount(particleCount) {
+    setParticleCount(particleCount: number): void {
         this.particleConfig.particleCount = particleCount;
         this.rebuild();
     }
 
-    getParticleCount() {
+    getParticleCount(): number {
         return this.particleConfig.particleCount;
     }
 
-    setColors(colors) {
+    setColors(colors: any[]): void {
         this.particleConfig.colors = colors;
         this.rebuild();
     }
 
-    getColors() {
+    getColors(): any[] {
         return this.particleConfig.colors;
     }
 }

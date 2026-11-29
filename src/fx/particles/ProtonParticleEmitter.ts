@@ -1,6 +1,7 @@
 import Proton from "three.proton";
 import { SpriteMaterial, Sprite, AdditiveBlending } from "three";
 import ParticleEmitter from "./ParticleEmitter";
+import type { ParticleEmitterOptions } from "./ParticleEmitter";
 import Images from "../../images/Images";
 import PALETTES from "../../lib/palettes";
 import { ENTITY_TYPES } from "../../entities/constants";
@@ -8,8 +9,26 @@ import { ENTITY_TYPES } from "../../entities/constants";
 const DEFAULT_PARTICLE_COLOR = PALETTES.BASE.BLACK;
 const SYSTEM_DISPOSE_TIMEOUT = 700;
 
+export interface ProtonParticleEmitterOptions extends ParticleEmitterOptions {
+    initializers?: any[];
+    behaviours?: any[];
+    texture?: any;
+    color?: any;
+    rate?: any;
+    autoEmit?: boolean;
+    emitWhenEditing?: boolean;
+}
+
+export interface RebuildSystemOptions {
+    rate?: any;
+    initializers?: any[];
+    behaviours?: any[];
+    texture?: any;
+    color?: any;
+}
+
 export default class ProtonParticleEmitter extends ParticleEmitter {
-    constructor(options = {}) {
+    constructor(options: ProtonParticleEmitterOptions = {}) {
         const {
             initializers = [],
             behaviours = [],
@@ -40,14 +59,14 @@ export default class ProtonParticleEmitter extends ParticleEmitter {
         }
     }
 
-    isProtonEmitter() {
+    isProtonEmitter(): boolean {
         return true;
     }
-    isSystemDead() {
+    isSystemDead(): boolean {
         return this.system.dead;
     }
 
-    createParticleBody(texture, color) {
+    createParticleBody(texture: any, color: any): Sprite {
         return new Sprite(
             new SpriteMaterial({
                 map: Images.get(texture),
@@ -60,7 +79,7 @@ export default class ProtonParticleEmitter extends ParticleEmitter {
         );
     }
 
-    setSystem() {
+    setSystem(): void {
         const { initializers = [], behaviours = [], texture, color, rate } = this.options;
 
         this.system = new Proton.Emitter();
@@ -75,7 +94,13 @@ export default class ProtonParticleEmitter extends ParticleEmitter {
         behaviours.forEach(behaviour => this.system.addBehaviour(behaviour));
     }
 
-    rebuildSystem({ rate, initializers = [], behaviours = [], texture, color }) {
+    rebuildSystem({
+        rate,
+        initializers = [],
+        behaviours = [],
+        texture,
+        color,
+    }: RebuildSystemOptions): void {
         const wasEmitting = this.hasSystem() && !this.system.dead;
 
         if (this.hasSystem()) {
@@ -116,50 +141,50 @@ export default class ProtonParticleEmitter extends ParticleEmitter {
     }
 
     // Override in subclasses to rebuild from particleConfig
-    rebuild() {}
+    rebuild(): void {}
 
-    setTexture(texture) {
+    setTexture(texture: any): void {
         this.particleConfig.texture = texture;
         this.rebuild();
     }
 
-    getTexture() {
+    getTexture(): any {
         return this.particleConfig.texture;
     }
 
-    setAutoEmit(autoEmit) {
+    setAutoEmit(autoEmit: boolean): void {
         this.particleConfig.autoEmit = autoEmit;
     }
 
-    getAutoEmit() {
+    getAutoEmit(): boolean {
         return this.particleConfig.autoEmit;
     }
 
-    setEmitWhenEditing(emitWhenEditing) {
+    setEmitWhenEditing(emitWhenEditing: boolean): void {
         this.particleConfig.emitWhenEditing = emitWhenEditing;
     }
 
-    getEmitWhenEditing() {
+    getEmitWhenEditing(): boolean {
         return this.particleConfig.emitWhenEditing;
     }
 
-    setEmitMode(emitMode) {
+    setEmitMode(emitMode: string): void {
         this.particleConfig.emitMode = emitMode;
     }
 
-    getEmitMode() {
+    getEmitMode(): string {
         return this.particleConfig.emitMode || "continuous";
     }
 
-    setEmitDuration(emitDuration) {
+    setEmitDuration(emitDuration: number): void {
         this.particleConfig.emitDuration = emitDuration;
     }
 
-    getEmitDuration() {
+    getEmitDuration(): number {
         return this.particleConfig.emitDuration || 1;
     }
 
-    getEmitDurationValue() {
+    getEmitDurationValue(): number {
         const mode = this.getEmitMode();
         if (mode === "continuous") return Infinity;
         if (mode === "burst") return 0.1;
@@ -167,7 +192,7 @@ export default class ProtonParticleEmitter extends ParticleEmitter {
         return this.getEmitDuration();
     }
 
-    emit(duration, life) {
+    emit(duration?: number, life?: number): this {
         if (this.hasSystem()) {
             const d = duration !== undefined ? duration : this.getEmitDurationValue();
             this.system.emit(d, life);
@@ -176,13 +201,13 @@ export default class ProtonParticleEmitter extends ParticleEmitter {
         return this;
     }
 
-    stop() {
+    stop(): void {
         if (this.hasSystem()) {
             this.system.stopEmit();
         }
     }
 
-    syncParticleEmitter() {
+    syncParticleEmitter(): void {
         const { position, rotation } = this.getWorldTransform();
 
         this.system.rotation.x = rotation.x;
@@ -194,14 +219,14 @@ export default class ProtonParticleEmitter extends ParticleEmitter {
         this.system.p.z = position.z;
     }
 
-    disposeSystem = () => {
+    disposeSystem = (): void => {
         if (this.hasSystem()) {
             this.system.removeAllParticles();
             this.system.destroy();
         }
     };
 
-    dispose() {
+    dispose(): void {
         super.dispose();
         this.stop();
         setTimeout(this.disposeSystem, SYSTEM_DISPOSE_TIMEOUT);

@@ -36,64 +36,66 @@ import Images from "../../images/Images";
 import Scene from "../../core/Scene";
 import { ENTITY_TYPES } from "../../entities/constants";
 import Element from "../../entities/Element";
+import type { ElementOptions } from "../../entities/Element";
 import { clamp } from "../../lib/math";
 
-var WaterMesh = function (geometry, options) {
+const WaterMesh = function (geometry, options) {
     Mesh.call(this, geometry);
 
-    var scope = this;
+    // eslint-disable-next-line @typescript-eslint/no-this-alias
+    const scope = this;
 
     options = options || {};
 
-    var textureWidth = options.textureWidth !== undefined ? options.textureWidth : 512;
-    var textureHeight = options.textureHeight !== undefined ? options.textureHeight : 512;
+    const textureWidth = options.textureWidth !== undefined ? options.textureWidth : 512;
+    const textureHeight = options.textureHeight !== undefined ? options.textureHeight : 512;
 
-    var clipBias = options.clipBias !== undefined ? options.clipBias : 0.0;
-    var alpha = options.alpha !== undefined ? options.alpha : 1.0;
-    var time = options.time !== undefined ? options.time : 0.0;
-    var normalSampler = options.waterNormals !== undefined ? options.waterNormals : null;
-    var sunDirection =
+    const clipBias = options.clipBias !== undefined ? options.clipBias : 0.0;
+    const alpha = options.alpha !== undefined ? options.alpha : 1.0;
+    const time = options.time !== undefined ? options.time : 0.0;
+    const normalSampler = options.waterNormals !== undefined ? options.waterNormals : null;
+    const sunDirection =
         options.sunDirection !== undefined
             ? options.sunDirection
             : new Vector3(0.70707, 0.70707, 0.0);
-    var sunColor = new Color(options.sunColor !== undefined ? options.sunColor : 0xffffff);
-    var waterColor = new Color(options.waterColor !== undefined ? options.waterColor : 0x7f7f7f);
-    var eye = options.eye !== undefined ? options.eye : new Vector3(0, 0, 0);
-    var distortionScale = options.distortionScale !== undefined ? options.distortionScale : 20.0;
-    var side = options.side !== undefined ? options.side : FrontSide;
-    var fog = options.fog !== undefined ? options.fog : false;
+    const sunColor = new Color(options.sunColor !== undefined ? options.sunColor : 0xffffff);
+    const waterColor = new Color(options.waterColor !== undefined ? options.waterColor : 0x7f7f7f);
+    const eye = options.eye !== undefined ? options.eye : new Vector3(0, 0, 0);
+    const distortionScale = options.distortionScale !== undefined ? options.distortionScale : 20.0;
+    const side = options.side !== undefined ? options.side : FrontSide;
+    const fog = options.fog !== undefined ? options.fog : false;
 
     //
 
-    var mirrorPlane = new Plane();
-    var normal = new Vector3();
-    var mirrorWorldPosition = new Vector3();
-    var cameraWorldPosition = new Vector3();
-    var rotationMatrix = new Matrix4();
-    var lookAtPosition = new Vector3(0, 0, -1);
-    var clipPlane = new Vector4();
+    const mirrorPlane = new Plane();
+    const normal = new Vector3();
+    const mirrorWorldPosition = new Vector3();
+    const cameraWorldPosition = new Vector3();
+    const rotationMatrix = new Matrix4();
+    const lookAtPosition = new Vector3(0, 0, -1);
+    const clipPlane = new Vector4();
 
-    var view = new Vector3();
-    var target = new Vector3();
-    var q = new Vector4();
+    const view = new Vector3();
+    const target = new Vector3();
+    const q = new Vector4();
 
-    var textureMatrix = new Matrix4();
+    const textureMatrix = new Matrix4();
 
-    var mirrorCamera = new PerspectiveCamera();
+    const mirrorCamera = new PerspectiveCamera();
 
-    var parameters = {
+    const parameters = {
         minFilter: LinearFilter,
         magFilter: LinearFilter,
         format: RGBFormat,
     };
 
-    var renderTarget = new WebGLRenderTarget(textureWidth, textureHeight, parameters);
+    const renderTarget = new WebGLRenderTarget(textureWidth, textureHeight, parameters);
 
     if (!MathUtils.isPowerOfTwo(textureWidth) || !MathUtils.isPowerOfTwo(textureHeight)) {
         renderTarget.texture.generateMipmaps = false;
     }
 
-    var mirrorShader = {
+    const mirrorShader = {
         uniforms: UniformsUtils.merge([
             UniformsLib["fog"],
             UniformsLib["lights"],
@@ -214,7 +216,7 @@ var WaterMesh = function (geometry, options) {
         ].join("\n"),
     };
 
-    var material = new ShaderMaterial({
+    const material = new ShaderMaterial({
         fragmentShader: mirrorShader.fragmentShader,
         vertexShader: mirrorShader.vertexShader,
         uniforms: UniformsUtils.clone(mirrorShader.uniforms),
@@ -311,7 +313,7 @@ var WaterMesh = function (geometry, options) {
             mirrorPlane.constant,
         );
 
-        var projectionMatrix = mirrorCamera.projectionMatrix;
+        const projectionMatrix = mirrorCamera.projectionMatrix;
 
         q.x =
             (Math.sign(clipPlane.x) + projectionMatrix.elements[8]) / projectionMatrix.elements[0];
@@ -349,10 +351,10 @@ var WaterMesh = function (geometry, options) {
             return;
         }
 
-        var currentRenderTarget = renderer.getRenderTarget();
+        const currentRenderTarget = renderer.getRenderTarget();
 
-        var currentXrEnabled = renderer.xr.enabled;
-        var currentShadowAutoUpdate = renderer.shadowMap.autoUpdate;
+        const currentXrEnabled = renderer.xr.enabled;
+        const currentShadowAutoUpdate = renderer.shadowMap.autoUpdate;
 
         scope.visible = false;
 
@@ -375,7 +377,7 @@ var WaterMesh = function (geometry, options) {
 
         // Restore viewport
 
-        var viewport = camera.viewport;
+        const viewport = camera.viewport;
 
         if (viewport !== undefined) {
             renderer.state.viewport(viewport);
@@ -419,8 +421,19 @@ const createDefaultWaterNormalTexture = () => {
     return texture;
 };
 
+export interface WaterOptions extends ElementOptions {
+    texture?: any;
+    textureNormalName?: string;
+    width?: number;
+    height?: number;
+    textureWidth?: number;
+    textureHeight?: number;
+    alpha?: number;
+    distortionScale?: number;
+}
+
 export default class Water extends Element {
-    constructor(options = {}) {
+    constructor(options: WaterOptions = {}) {
         super(options);
         const {
             texture,
@@ -471,72 +484,74 @@ export default class Water extends Element {
         this.setRotation({ x: -Math.PI / 2 });
     }
 
-    setSize(size) {
+    setSize(size: number): void {
         const clampedSize = clamp(size, 0.1, 100);
         this.setData("size", clampedSize);
         this.getBody().material.uniforms.size.value = clampedSize;
     }
 
-    setAlpha(alpha) {
+    setAlpha(alpha: number): void {
         const clampedAlpha = clamp(alpha, 0, 1);
         this.setData("alpha", clampedAlpha);
         this.getBody().material.uniforms.alpha.value = clampedAlpha;
     }
 
-    setDistortionScale(scale) {
+    setDistortionScale(scale: number): void {
         const clampedScale = clamp(scale, 0, 100);
         this.setData("distortionScale", clampedScale);
         this.getBody().material.uniforms.distortionScale.value = clampedScale;
     }
 
-    setWaterColor(color) {
+    setWaterColor(color: any): void {
         this.setData("waterColor", color);
         const colorValue = typeof color === "object" && color.hex ? color.hex : color;
         this.getBody().material.uniforms.waterColor.value.set(colorValue);
     }
 
-    setSunColor(color) {
+    setSunColor(color: any): void {
         this.setData("sunColor", color);
         const colorValue = typeof color === "object" && color.hex ? color.hex : color;
         this.getBody().material.uniforms.sunColor.value.set(colorValue);
     }
 
-    setSunDirection(x, y, z) {
+    setSunDirection(x: number, y: number, z: number): void {
         this.setData("sunDirection", { x, y, z });
         this.getBody().material.uniforms.sunDirection.value.set(x, y, z).normalize();
     }
 
-    setWidth(width) {
+    setWidth(width: number): void {
         const clampedWidth = clamp(width, 1, 10000);
         this.setData("width", clampedWidth);
         this._recreateGeometry();
     }
 
-    setHeight(height) {
+    setHeight(height: number): void {
         const clampedHeight = clamp(height, 1, 10000);
         this.setData("height", clampedHeight);
         this._recreateGeometry();
     }
 
-    _recreateGeometry() {
+    _recreateGeometry(): void {
         const width = this.getData("width") || 1000;
         const height = this.getData("height") || 1000;
 
+        const body = this.getBody() as any;
+
         // Dispose old geometry
-        if (this.getBody().geometry) {
-            this.getBody().geometry.dispose();
+        if (body.geometry) {
+            body.geometry.dispose();
         }
 
         // Create new geometry with updated dimensions
-        this.getBody().geometry = new PlaneBufferGeometry(width * 500, height * 500);
+        body.geometry = new PlaneBufferGeometry(width * 500, height * 500);
     }
 
-    update = dt => {
+    update = (dt: number) => {
         super.update(dt);
         this.getBody().material.uniforms.time.value += dt;
     };
 
-    static create(data) {
+    static create(data: any): Water {
         return new Water(data.options || data);
     }
 }

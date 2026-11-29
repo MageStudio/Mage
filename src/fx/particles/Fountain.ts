@@ -2,6 +2,7 @@ import Proton from "three.proton";
 import ProtonParticleEmitter from "./ProtonParticleEmitter";
 import PALETTES from "../../lib/palettes";
 import { ENTITY_TYPES } from "../../entities/constants";
+import type { ProtonParticleEmitterOptions } from "./ProtonParticleEmitter";
 
 const getFountainRate = () => new Proton.Rate(new Proton.Span(5, 10), new Proton.Span(0.05, 0.1));
 
@@ -21,8 +22,18 @@ const getFountainBehaviours = (gravity, colors) => [
     new Proton.RandomDrift(1, 0, 1, 0.5),
 ];
 
+export interface FountainOptions extends ProtonParticleEmitterOptions {
+    texture?: any;
+    size?: number;
+    strength?: number;
+    gravity?: number;
+    colors?: any[];
+    autoEmit?: boolean;
+    emitWhenEditing?: boolean;
+}
+
 export default class Fountain extends ProtonParticleEmitter {
-    constructor(options = {}) {
+    constructor(options: FountainOptions = {}) {
         const {
             texture,
             size = 5,
@@ -58,7 +69,7 @@ export default class Fountain extends ProtonParticleEmitter {
         });
     }
 
-    rebuild() {
+    rebuild(): void {
         const config = this.getParticleConfig();
         const {
             texture,
@@ -76,39 +87,39 @@ export default class Fountain extends ProtonParticleEmitter {
         });
     }
 
-    setSize(size) {
+    setSize(size: number): void {
         this.particleConfig.size = size;
         this.rebuild();
     }
 
-    getSize() {
+    getSize(): number {
         return this.particleConfig.size;
     }
 
-    setStrength(strength) {
+    setStrength(strength: number): void {
         this.particleConfig.strength = strength;
         this.rebuild();
     }
 
-    getStrength() {
+    getStrength(): number {
         return this.particleConfig.strength;
     }
 
-    setGravity(gravity) {
+    setGravity(gravity: number): void {
         this.particleConfig.gravity = gravity;
         this.rebuild();
     }
 
-    getGravity() {
+    getGravity(): number {
         return this.particleConfig.gravity;
     }
 
-    setColors(colors) {
+    setColors(colors: any[]): void {
         this.particleConfig.colors = colors;
         this.rebuild();
     }
 
-    getColors() {
+    getColors(): any[] {
         return this.particleConfig.colors;
     }
 }

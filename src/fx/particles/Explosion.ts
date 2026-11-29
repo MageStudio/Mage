@@ -2,6 +2,7 @@ import Proton from "three.proton";
 import ParticleEmitterGroup from "./ParticleEmitterGroup";
 import ProtonParticleEmitter from "./ProtonParticleEmitter";
 import { ENTITY_TYPES } from "../../entities/constants";
+import type { ParticleEmitterGroupOptions } from "./ParticleEmitterGroup";
 
 const DEFAULT_SIZE = 4;
 
@@ -55,8 +56,16 @@ const getFireBehaviours = () => [
     new Proton.Scale(1, 2),
     new Proton.Color("#c0392b", "#f1c40f"),
 ];
+export interface ExplosionOptions extends ParticleEmitterGroupOptions {
+    texture?: any;
+    hasDebris?: boolean;
+    size?: number;
+    autoEmit?: boolean;
+    emitWhenEditing?: boolean;
+}
+
 export default class Explosion extends ParticleEmitterGroup {
-    constructor(options = {}) {
+    constructor(options: ExplosionOptions = {}) {
         const {
             texture = false,
             hasDebris = false,
@@ -76,6 +85,8 @@ export default class Explosion extends ParticleEmitterGroup {
             rate: getFireRate(),
             texture,
             initializers: getFireInitializers(size),
+            // TODO(ts): getFireBehaviours ignores its argument
+            // @ts-expect-error: known type error, see the TODO above
             behaviours: getFireBehaviours(size),
             skipSceneAdd: true,
         });
@@ -109,7 +120,7 @@ export default class Explosion extends ParticleEmitterGroup {
         });
     }
 
-    rebuild() {
+    rebuild(): void {
         const config = this.getParticleConfig();
         const { texture = false, size = DEFAULT_SIZE } = config;
 
@@ -128,6 +139,8 @@ export default class Explosion extends ParticleEmitterGroup {
             emitters[1].rebuildSystem({
                 rate: getFireRate(),
                 initializers: getFireInitializers(size),
+                // TODO(ts): getFireBehaviours ignores its argument
+                // @ts-expect-error: known type error, see the TODO above
                 behaviours: getFireBehaviours(size),
                 texture,
             });
@@ -143,21 +156,21 @@ export default class Explosion extends ParticleEmitterGroup {
         }
     }
 
-    setSize(size) {
+    setSize(size: number): void {
         this.particleConfig.size = size;
         this.rebuild();
     }
 
-    getSize() {
+    getSize(): number {
         return this.particleConfig.size;
     }
 
-    setTexture(texture) {
+    setTexture(texture: any): void {
         this.particleConfig.texture = texture;
         this.rebuild();
     }
 
-    getTexture() {
+    getTexture(): any {
         return this.particleConfig.texture;
     }
 }

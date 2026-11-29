@@ -14,6 +14,7 @@ import {
     PerspectiveCamera,
 } from "three";
 import Element from "../../entities/Element";
+import type { ElementOptions } from "../../entities/Element";
 import { ENTITY_TYPES } from "../../entities/constants";
 import { generateRandomName } from "../../lib/uuid";
 import Scene from "../../core/Scene";
@@ -65,8 +66,34 @@ const mirrorFragmentShader = `
  * - Integration with the editor's hierarchy and inspector
  * - Automatic render loop hook via onBeforeRender
  */
+export interface MirrorElementOptions extends ElementOptions {
+    name?: string;
+    textureWidth?: number;
+    textureHeight?: number;
+    clipBias?: number;
+    color?: any;
+    width?: number;
+    height?: number;
+}
+
 export default class MirrorElement extends Element {
-    constructor(options = {}) {
+    declare cameraWorldPosition: any;
+    declare clipBias: any;
+    declare clipPlane: any;
+    declare lookAtPosition: any;
+    declare mirrorCamera: any;
+    declare mirrorMaterial: any;
+    declare mirrorPlane: any;
+    declare mirrorWorldPosition: any;
+    declare normal: any;
+    declare renderTarget: any;
+    declare renderer: any;
+    declare rotationMatrix: any;
+    declare textureHeight: any;
+    declare textureMatrix: any;
+    declare textureWidth: any;
+
+    constructor(options: MirrorElementOptions = {}) {
         const {
             name = generateRandomName("Mirror"),
             textureWidth = DEFAULT_TEXTURE_WIDTH,
@@ -138,6 +165,7 @@ export default class MirrorElement extends Element {
         body.layers.set(1);
 
         // Hook mirror rendering into THREE.js render loop
+        // eslint-disable-next-line @typescript-eslint/no-this-alias
         const self = this;
         body.onBeforeRender = function (renderer, scene, camera) {
             self.renderMirror(renderer, scene, camera, this);
@@ -148,7 +176,7 @@ export default class MirrorElement extends Element {
         this.setEntitySubtype(ENTITY_TYPES.SCENERY.SUBTYPES.MIRROR);
     }
 
-    renderMirror(renderer, scene, camera, mesh) {
+    renderMirror(renderer: any, scene: any, camera: any, mesh: any): void {
         // Update matrices
         mesh.updateMatrixWorld();
         camera.updateMatrixWorld();
@@ -271,7 +299,7 @@ export default class MirrorElement extends Element {
      * Set the mirror color
      * @param {number|string} color - The color value (hex number or string)
      */
-    setColor(color) {
+    setColor(color: any): void {
         this.setData("color", color);
         if (this.mirrorMaterial) {
             this.mirrorMaterial.uniforms.mirrorColor.value.set(color);
@@ -282,7 +310,7 @@ export default class MirrorElement extends Element {
      * Set the clip bias for the mirror
      * @param {number} bias - The clip bias value
      */
-    setClipBias(bias) {
+    setClipBias(bias: number): void {
         this.setData("clipBias", bias);
         this.clipBias = bias;
     }
@@ -290,7 +318,7 @@ export default class MirrorElement extends Element {
     /**
      * Dispose the mirror and its resources
      */
-    dispose() {
+    dispose(): void {
         if (this.renderTarget) {
             this.renderTarget.dispose();
         }
@@ -305,7 +333,7 @@ export default class MirrorElement extends Element {
      * @param {object} data - The serialized data
      * @returns {MirrorElement} A new MirrorElement instance
      */
-    static create(data) {
+    static create(data: any): MirrorElement {
         return new MirrorElement(data.options || data);
     }
 }

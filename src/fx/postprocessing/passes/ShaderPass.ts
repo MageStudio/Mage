@@ -6,7 +6,12 @@ import { ShaderMaterial, UniformsUtils } from "three";
 import Pass, { FullScreenQuad } from "./Pass";
 
 export default class ShaderPass extends Pass {
-    constructor(shader, textureID) {
+    declare textureID: string;
+    declare uniforms: { [uniform: string]: any };
+    declare material: ShaderMaterial;
+    declare fsQuad: FullScreenQuad;
+
+    constructor(shader?: any, textureID?: string) {
         super();
 
         this.textureID = textureID !== undefined ? textureID : "tDiffuse";
@@ -28,7 +33,7 @@ export default class ShaderPass extends Pass {
         this.fsQuad = new FullScreenQuad(this.material);
     }
 
-    render(renderer, writeBuffer, readBuffer /*, deltaTime, maskActive */) {
+    render(renderer: any, writeBuffer: any, readBuffer: any /*, deltaTime, maskActive */): void {
         if (this.uniforms[this.textureID]) {
             this.uniforms[this.textureID].value = readBuffer.texture;
         }

@@ -1,14 +1,33 @@
 import { Object3D } from "three";
 import { PARTICLE_EMITTER_TYPES } from "./constants";
 import Entity from "../../entities/Entity";
+import type { EntityJSON, EntityOptions, SetBodyOptions, Vector3Like } from "../../entities/Entity";
 import { ENTITY_TYPES } from "../../entities/constants";
 import Scene from "../../core/Scene";
 import { generateRandomName } from "../../lib/uuid";
 import HelperSprite from "../../entities/base/HelperSprite";
 import { TAGS } from "../../lib/constants";
 
+export interface ParticleEmitterOptions extends EntityOptions {
+    name?: string;
+    addUniverse?: boolean;
+    skipSceneAdd?: boolean;
+}
+
+export interface EmitterHelpersOptions {
+    holderName?: string;
+    holderSize?: number;
+}
+
 export default class ParticleEmitter extends Entity {
-    constructor(options = {}) {
+    declare particleConfig: any;
+    declare preset: string | null;
+    declare _sceneEmitter: boolean;
+    declare isUsingHelper: boolean | undefined;
+    declare holder: HelperSprite | undefined;
+    declare system: any;
+
+    constructor(options: ParticleEmitterOptions = {}) {
         super({ tag: "particle " });
 
         const { name = generateRandomName("Emitter") } = options;
@@ -31,15 +50,15 @@ export default class ParticleEmitter extends Entity {
         this.setEntitySubtype(ENTITY_TYPES.PARTICLE.SUBTYPES.EMITTER);
     }
 
-    setParticleConfig(config) {
+    setParticleConfig(config: any): void {
         this.particleConfig = config;
     }
 
-    getParticleConfig() {
+    getParticleConfig(): any {
         return this.particleConfig;
     }
 
-    setBody({ body }) {
+    setBody({ body }: SetBodyOptions): void {
         this.body = body;
 
         if (this.hasBody()) {
@@ -47,7 +66,7 @@ export default class ParticleEmitter extends Entity {
         }
     }
 
-    addToScene() {
+    addToScene(): void {
         const { addUniverse = true, skipSceneAdd = false } = this.options;
 
         if (skipSceneAdd) return;
@@ -57,41 +76,41 @@ export default class ParticleEmitter extends Entity {
         }
     }
 
-    isProtonEmitter() {
+    isProtonEmitter(): boolean {
         return false;
     }
 
-    getType() {
+    getType(): string {
         return PARTICLE_EMITTER_TYPES.SINGLE;
     }
 
-    hasSystem() {
+    hasSystem(): boolean {
         return !!this.system;
     }
 
-    isSystemDead() {
+    isSystemDead(): boolean {
         return this.hasSystem() && this.system.dead;
     }
 
-    setSystem() {
+    setSystem(): void {
         // Base implementation is a no-op.
         // Subclasses (ProtonParticleEmitter) override this to create their system.
         this.system = null;
     }
 
-    getSystem() {
+    getSystem(): any {
         return this.system;
     }
 
-    emit(..._options) {
+    emit(..._options: any[]): this {
         return this;
     }
 
-    stop() {}
+    stop(): void {}
 
-    syncParticleEmitter() {}
+    syncParticleEmitter(): void {}
 
-    addHolder(name = "particleholder", size = 0.15) {
+    addHolder(name = "particleholder", size = 0.15): boolean {
         const holderSprite = new HelperSprite(size, size, name, { name });
 
         if (holderSprite) {
@@ -109,36 +128,39 @@ export default class ParticleEmitter extends Entity {
         return false;
     }
 
-    addHelpers({ holderName = "particleholder", holderSize = 0.15 } = {}) {
+    addHelpers({
+        holderName = "particleholder",
+        holderSize = 0.15,
+    }: EmitterHelpersOptions = {}): void {
         this.addHolder(holderName, holderSize);
         this.isUsingHelper = true;
     }
 
-    usingHelper() {
+    usingHelper(): boolean {
         return !!this.isUsingHelper;
     }
 
-    hasHolder() {
+    hasHolder(): boolean {
         return !!this.holder;
     }
 
-    setPreset(preset) {
+    setPreset(preset: string | null): void {
         this.preset = preset;
     }
 
-    getPreset() {
+    getPreset(): string | null {
         return this.preset;
     }
 
-    setSceneEmitter(value) {
+    setSceneEmitter(value: boolean): void {
         this._sceneEmitter = !!value;
     }
 
-    isSceneEmitter() {
+    isSceneEmitter(): boolean {
         return this._sceneEmitter;
     }
 
-    toJSON(parseJSON = false) {
+    toJSON(parseJSON = false): EntityJSON {
         const base = super.toJSON(parseJSON);
         if (!base) return base;
 
@@ -151,7 +173,7 @@ export default class ParticleEmitter extends Entity {
         };
     }
 
-    dispose() {
+    dispose(): void {
         if (this.holder) {
             this.holder.dispose();
             this.holder = undefined;
@@ -159,7 +181,10 @@ export default class ParticleEmitter extends Entity {
         super.dispose();
     }
 
-    setPosition(where, { updateHolder = true } = {}) {
+    setPosition(
+        where: Vector3Like,
+        { updateHolder = true }: { updateHolder?: boolean } = {},
+    ): void {
         super.setPosition(where);
 
         if (this.hasHolder() && updateHolder) {
@@ -167,7 +192,7 @@ export default class ParticleEmitter extends Entity {
         }
     }
 
-    update(dt) {
+    update(dt: number): void {
         super.update(dt);
         this.syncParticleEmitter();
 

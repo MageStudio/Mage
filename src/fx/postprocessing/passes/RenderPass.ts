@@ -5,7 +5,21 @@ import { Color } from "three";
 import Pass from "./Pass";
 
 export default class RenderPass extends Pass {
-    constructor(scene, camera, overrideMaterial, clearColor, clearAlpha) {
+    declare scene: any;
+    declare camera: any;
+    declare overrideMaterial: any;
+    declare clearColor: any;
+    declare clearAlpha: number;
+    declare clearDepth: boolean;
+    declare _oldClearColor: Color;
+
+    constructor(
+        scene?: any,
+        camera?: any,
+        overrideMaterial?: any,
+        clearColor?: any,
+        clearAlpha?: number,
+    ) {
         super();
 
         this.scene = scene;
@@ -22,7 +36,7 @@ export default class RenderPass extends Pass {
         this._oldClearColor = new Color();
     }
 
-    render(renderer, writeBuffer, readBuffer /*, deltaTime, maskActive */) {
+    render(renderer: any, writeBuffer: any, readBuffer: any /*, deltaTime, maskActive */): void {
         const oldAutoClear = renderer.autoClear;
         renderer.autoClear = false;
 

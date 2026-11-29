@@ -18,14 +18,30 @@ import ConvolutionShader from "./shaders/ConvolutionShader";
 const BLUR_X = new Vector2(0.001953125, 0.0);
 const BLUR_Y = new Vector2(0.0, 0.001953125);
 
+export interface BloomPassOptions {
+    strength?: number;
+    kernelSize?: number;
+    sigma?: number;
+    resolution?: number;
+    renderToScreen?: boolean;
+}
+
 export default class BloomPass extends Pass {
+    declare renderTargetX: WebGLRenderTarget;
+    declare renderTargetY: WebGLRenderTarget;
+    declare copyUniforms: { [uniform: string]: any };
+    declare materialCopy: ShaderMaterial;
+    declare convolutionUniforms: { [uniform: string]: any };
+    declare materialConvolution: ShaderMaterial;
+    declare fsQuad: FullScreenQuad;
+
     constructor({
         strength = 1,
         kernelSize = 25,
         sigma = 4.0,
         resolution = 256,
         renderToScreen = false,
-    }) {
+    }: BloomPassOptions) {
         super();
 
         const pars = { minFilter: LinearFilter, magFilter: LinearFilter, format: RGBAFormat };
@@ -70,7 +86,13 @@ export default class BloomPass extends Pass {
         this.renderToScreen = renderToScreen;
     }
 
-    render(renderer, writeBuffer, readBuffer, deltaTime, maskActive) {
+    render(
+        renderer: any,
+        writeBuffer?: any,
+        readBuffer?: any,
+        deltaTime?: number,
+        maskActive?: boolean,
+    ): void {
         if (maskActive) renderer.state.buffers.stencil.setTest(false);
 
         // Render quad with blured scene into texture (convolution pass 1)

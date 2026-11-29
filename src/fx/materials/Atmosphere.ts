@@ -1,6 +1,9 @@
 import { FrontSide, AdditiveBlending, Color } from "three";
 
 export default class Atmosphere {
+    declare attributes: any;
+    declare options: any;
+
     constructor() {
         this.options = {
             side: FrontSide,

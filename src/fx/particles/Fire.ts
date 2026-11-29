@@ -3,6 +3,8 @@ import { Vector3 } from "three";
 import ProtonParticleEmitter from "./ProtonParticleEmitter";
 import PALETTES from "../../lib/palettes";
 import { ENTITY_TYPES } from "../../entities/constants";
+import type { ProtonParticleEmitterOptions } from "./ProtonParticleEmitter";
+import type { Vector3Like } from "../../entities/Entity";
 const getFireRate = () => new Proton.Rate(new Proton.Span(10, 15), new Proton.Span(0.05, 0.1));
 
 const getFireInitializers = (direction, strength, size) => [
@@ -29,8 +31,18 @@ const getFireBehaviours = (
     new Proton.RandomDrift(direction.x / 100, direction.y / 100, direction.z / 100, 2.5),
 ];
 
+export interface FireOptions extends ProtonParticleEmitterOptions {
+    texture?: any;
+    direction?: Vector3Like;
+    size?: number;
+    strength?: number;
+    colors?: any[];
+    autoEmit?: boolean;
+    emitWhenEditing?: boolean;
+}
+
 export default class Fire extends ProtonParticleEmitter {
-    constructor(options = {}) {
+    constructor(options: FireOptions = {}) {
         const {
             texture,
             direction = new Vector3(0, 1, 0),
@@ -66,7 +78,7 @@ export default class Fire extends ProtonParticleEmitter {
         });
     }
 
-    rebuild() {
+    rebuild(): void {
         const config = this.getParticleConfig();
         const {
             texture,
@@ -85,39 +97,39 @@ export default class Fire extends ProtonParticleEmitter {
         });
     }
 
-    setSize(size) {
+    setSize(size: number): void {
         this.particleConfig.size = size;
         this.rebuild();
     }
 
-    getSize() {
+    getSize(): number {
         return this.particleConfig.size;
     }
 
-    setStrength(strength) {
+    setStrength(strength: number): void {
         this.particleConfig.strength = strength;
         this.rebuild();
     }
 
-    getStrength() {
+    getStrength(): number {
         return this.particleConfig.strength;
     }
 
-    setDirection(direction) {
+    setDirection(direction: Vector3Like): void {
         this.particleConfig.direction = direction;
         this.rebuild();
     }
 
-    getDirection() {
+    getDirection(): Vector3Like {
         return this.particleConfig.direction;
     }
 
-    setColors(colors) {
+    setColors(colors: any[]): void {
         this.particleConfig.colors = colors;
         this.rebuild();
     }
 
-    getColors() {
+    getColors(): any[] {
         return this.particleConfig.colors;
     }
 }

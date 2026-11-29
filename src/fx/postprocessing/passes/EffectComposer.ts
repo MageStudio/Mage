@@ -4,13 +4,27 @@
 
 import { Clock, Vector2, WebGLRenderTarget } from "three";
 
+import Pass from "./Pass";
 import ShaderPass from "./ShaderPass";
 import CopyShader from "../shaders/CopyShader";
 import MaskPass from "./MaskPass";
 import ClearMaskPass from "./ClearMaskPass";
 
 export default class EffectComposer {
-    constructor(renderer, renderTarget) {
+    declare renderer: any;
+    declare _pixelRatio: number;
+    declare _width: number;
+    declare _height: number;
+    declare renderTarget1: WebGLRenderTarget;
+    declare renderTarget2: WebGLRenderTarget;
+    declare writeBuffer: WebGLRenderTarget;
+    declare readBuffer: WebGLRenderTarget;
+    declare renderToScreen: boolean;
+    declare passes: Pass[];
+    declare copyPass: Pass;
+    declare clock: Clock;
+
+    constructor(renderer: any, renderTarget?: WebGLRenderTarget) {
         this.renderer = renderer;
 
         if (renderTarget === undefined) {
@@ -56,13 +70,13 @@ export default class EffectComposer {
         this.clock = new Clock();
     }
 
-    swapBuffers() {
+    swapBuffers(): void {
         const tmp = this.readBuffer;
         this.readBuffer = this.writeBuffer;
         this.writeBuffer = tmp;
     }
 
-    addPass(pass) {
+    addPass(pass: Pass): void {
         this.passes.push(pass);
         pass.setSize(this._width * this._pixelRatio, this._height * this._pixelRatio);
     }
@@ -73,12 +87,12 @@ export default class EffectComposer {
         );
     };
 
-    insertPass(pass, index) {
+    insertPass(pass: Pass, index: number): void {
         this.passes.splice(index, 0, pass);
         pass.setSize(this._width * this._pixelRatio, this._height * this._pixelRatio);
     }
 
-    removePass(pass) {
+    removePass(pass: Pass): void {
         const index = this.passes.indexOf(pass);
 
         if (index !== -1) {
@@ -86,8 +100,8 @@ export default class EffectComposer {
         }
     }
 
-    isLastEnabledPass(passIndex) {
-        for (var i = passIndex + 1; i < this.passes.length; i++) {
+    isLastEnabledPass(passIndex: number): boolean {
+        for (let i = passIndex + 1; i < this.passes.length; i++) {
             if (this.passes[i].enabled) {
                 return false;
             }
@@ -95,7 +109,7 @@ export default class EffectComposer {
         return true;
     }
 
-    render(deltaTime) {
+    render(deltaTime?: number): void {
         // deltaTime value is in seconds
         if (deltaTime === undefined) {
             deltaTime = this.clock.getDelta();
@@ -147,7 +161,7 @@ export default class EffectComposer {
         this.renderer.setRenderTarget(currentRenderTarget);
     }
 
-    reset(renderTarget) {
+    reset(renderTarget?: WebGLRenderTarget): void {
         if (renderTarget === undefined) {
             const size = this.renderer.getSize(new Vector2());
             this._pixelRatio = this.renderer.getPixelRatio();
@@ -167,16 +181,16 @@ export default class EffectComposer {
         this.readBuffer = this.renderTarget2;
     }
 
-    dispose() {
+    dispose(): void {
         this.renderTarget1.dispose();
         this.renderTarget2.dispose();
 
-        if (this.copyPass && typeof this.copyPass.dispose === "function") {
-            this.copyPass.dispose();
+        if (this.copyPass && typeof (this.copyPass as any).dispose === "function") {
+            (this.copyPass as any).dispose();
         }
     }
 
-    setSize(width, height) {
+    setSize(width: number, height: number): void {
         this._width = width;
         this._height = height;
 
@@ -191,7 +205,7 @@ export default class EffectComposer {
         }
     }
 
-    setPixelRatio(pixelRatio) {
+    setPixelRatio(pixelRatio: number): void {
         this._pixelRatio = pixelRatio;
         this.setSize(this._width, this._height);
     }

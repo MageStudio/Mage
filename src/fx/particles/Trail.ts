@@ -2,6 +2,7 @@ import Proton from "three.proton";
 import ParticleEmitterGroup from "./ParticleEmitterGroup";
 import ProtonParticleEmitter from "./ProtonParticleEmitter";
 import { ENTITY_TYPES } from "../../entities/constants";
+import type { ParticleEmitterGroupOptions } from "./ParticleEmitterGroup";
 
 const DEFAULT_SIZE = 4;
 
@@ -19,8 +20,15 @@ const getTrailBehaviour = () => [
     new Proton.Scale(0.5, 0.1),
 ];
 
+export interface TrailOptions extends ParticleEmitterGroupOptions {
+    texture?: any;
+    size?: number;
+    autoEmit?: boolean;
+    emitWhenEditing?: boolean;
+}
+
 export default class Trail extends ParticleEmitterGroup {
-    constructor(options = {}) {
+    constructor(options: TrailOptions = {}) {
         const {
             texture = false,
             size = DEFAULT_SIZE,
@@ -33,6 +41,8 @@ export default class Trail extends ParticleEmitterGroup {
                 rate: getTrailRate(),
                 texture,
                 initializers: getTrailInitialisers(size),
+                // TODO(ts): getTrailBehaviour ignores its argument
+                // @ts-expect-error: known type error, see the TODO above
                 behaviours: getTrailBehaviour(size),
                 skipSceneAdd: true,
             }),
@@ -46,7 +56,7 @@ export default class Trail extends ParticleEmitterGroup {
         this.setParticleConfig({ texture, size, autoEmit, emitWhenEditing });
     }
 
-    rebuild() {
+    rebuild(): void {
         const config = this.getParticleConfig();
         const { texture = false, size = DEFAULT_SIZE } = config;
 
@@ -55,27 +65,29 @@ export default class Trail extends ParticleEmitterGroup {
             emitters[0].rebuildSystem({
                 rate: getTrailRate(),
                 initializers: getTrailInitialisers(size),
+                // TODO(ts): getTrailBehaviour ignores its argument
+                // @ts-expect-error: known type error, see the TODO above
                 behaviours: getTrailBehaviour(size),
                 texture,
             });
         }
     }
 
-    setSize(size) {
+    setSize(size: number): void {
         this.particleConfig.size = size;
         this.rebuild();
     }
 
-    getSize() {
+    getSize(): number {
         return this.particleConfig.size;
     }
 
-    setTexture(texture) {
+    setTexture(texture: any): void {
         this.particleConfig.texture = texture;
         this.rebuild();
     }
 
-    getTexture() {
+    getTexture(): any {
         return this.particleConfig.texture;
     }
 }

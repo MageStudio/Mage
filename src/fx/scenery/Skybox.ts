@@ -3,10 +3,17 @@ import { MeshBasicMaterial, BoxGeometry, BackSide } from "three";
 import { generateRandomName } from "../../lib/uuid";
 import Images from "../../images/Images";
 import Element from "../../entities/Element";
+import type { ElementOptions } from "../../entities/Element";
 import { ENTITY_TYPES } from "../../entities/constants";
 
+export interface SkyboxOptions extends ElementOptions {
+    texture?: any;
+}
+
 export default class Skybox extends Element {
-    constructor(options) {
+    declare cubeMap: any;
+
+    constructor(options: SkyboxOptions) {
         const { name = generateRandomName("Skybox"), texture = "skybox", ...rest } = options;
 
         super({ name, texture, ...rest });
@@ -24,7 +31,7 @@ export default class Skybox extends Element {
         this.setEntitySubtype(ENTITY_TYPES.SCENERY.SUBTYPES.SKYBOX);
     }
 
-    static create(data) {
+    static create(data: any): Skybox {
         return new Skybox(data.options || data);
     }
 }

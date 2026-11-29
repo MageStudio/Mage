@@ -5,7 +5,11 @@
 import Pass from "./Pass";
 
 export default class MaskPass extends Pass {
-    constructor(scene, camera) {
+    declare scene: any;
+    declare camera: any;
+    declare inverse: boolean;
+
+    constructor(scene?: any, camera?: any) {
         super();
 
         this.scene = scene;
@@ -17,7 +21,7 @@ export default class MaskPass extends Pass {
         this.inverse = false;
     }
 
-    render(renderer, writeBuffer, readBuffer /*, deltaTime, maskActive */) {
+    render(renderer: any, writeBuffer: any, readBuffer: any /*, deltaTime, maskActive */): void {
         const context = renderer.getContext();
         const state = renderer.state;
 

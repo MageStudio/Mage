@@ -53,7 +53,17 @@ const HueSaturationShader = {
     ].join("\n"),
 };
 
-export default ({ hue = 0, saturation = 0, renderToScreen = false }) => {
+export interface HueSaturationEffectOptions {
+    hue?: number;
+    saturation?: number;
+    renderToScreen?: boolean;
+}
+
+export default ({
+    hue = 0,
+    saturation = 0,
+    renderToScreen = false,
+}: HueSaturationEffectOptions): ShaderPass => {
     const shader = {
         ...HueSaturationShader,
     };

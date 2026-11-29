@@ -10,6 +10,7 @@ import Proton from "three.proton";
 import { INVALID_EMITTER_ID } from "../../lib/messages";
 import { PARTICLE_EMITTER_TYPES } from "./constants";
 import ParticleEmitter from "./ParticleEmitter";
+import type { ParticleEmitterOptions } from "./ParticleEmitter";
 import ParticleEmitterGroup from "./ParticleEmitterGroup";
 import ProtonParticleEmitter from "./ProtonParticleEmitter";
 
@@ -23,7 +24,14 @@ export const PARTICLES = {
 };
 
 const { GROUP } = PARTICLE_EMITTER_TYPES;
+export type ParticleEmitterLike = ParticleEmitter | ParticleEmitterGroup | ProtonParticleEmitter;
+
 export class Particles {
+    declare map: Map<string, any>;
+    declare emitters: Map<string, any>;
+    declare toDispose: string[];
+    declare proton: any;
+
     constructor() {
         this.map = new Map();
         this.map.set(PARTICLES.RAIN, Rain);
@@ -37,25 +45,25 @@ export class Particles {
         this.toDispose = [];
     }
 
-    init() {
+    init(): void {
         if (this.isInitialised()) return;
         this.proton = new Proton();
         this.proton.addRender(new Proton.SpriteRender(Scene.getScene()));
     }
 
-    isInitialised() {
+    isInitialised(): boolean {
         return !!this.proton;
     }
 
-    get(name) {
+    get(name: string): any {
         return this.map.get(name) || null;
     }
 
-    registerEmitter(key, Emitter) {
+    registerEmitter(key: string, Emitter: any): void {
         this.map.set(key, Emitter);
     }
 
-    isValidEmitter(emitter) {
+    isValidEmitter(emitter: any): boolean {
         return (
             emitter instanceof ParticleEmitter ||
             emitter instanceof ParticleEmitterGroup ||
@@ -63,12 +71,18 @@ export class Particles {
         );
     }
 
-    addParticleEmitter(emitter, options = {}) {
+    addParticleEmitter(
+        emitter: string | ParticleEmitterLike,
+        options: ParticleEmitterOptions = {},
+    ): ParticleEmitterLike | undefined {
         return this.add(emitter, options);
     }
 
-    add(_emitter, options = {}) {
-        let emitter;
+    add(
+        _emitter: string | ParticleEmitterLike,
+        options: ParticleEmitterOptions = {},
+    ): ParticleEmitterLike | undefined {
+        let emitter: any;
         if (this.isRegisteredEmitter(_emitter)) {
             const Emitter = this.get(_emitter);
             emitter = new Emitter(options);
@@ -82,7 +96,7 @@ export class Particles {
         this.emitters.set(emitter.uuid(), emitter);
 
         if (emitter.getType() === GROUP) {
-            emitter.forEach(singleEmitter => {
+            emitter.forEach((singleEmitter: any) => {
                 this.handleSingleParticleEmitterCreation(singleEmitter);
             });
         } else {
@@ -92,35 +106,36 @@ export class Particles {
         return emitter;
     }
 
-    handleSingleParticleEmitterCreation(emitter) {
+    handleSingleParticleEmitterCreation(emitter: any): void {
         if (emitter.isProtonEmitter()) {
             this.addProtonEmitter(emitter);
         }
     }
 
-    addProtonEmitter(emitter) {
+    addProtonEmitter(emitter: any): void {
         if (!this.isInitialised()) {
             this.init();
         }
         this.proton.addEmitter(emitter.getSystem());
     }
 
-    removeProtonEmitter(emitter) {
+    removeProtonEmitter(emitter: any): void {
         this.proton.removeEmitter(emitter.getSystem());
     }
 
-    isRegisteredEmitter = name => typeof name === "string" && this.map.has(name);
+    isRegisteredEmitter = (name: any): name is string =>
+        typeof name === "string" && this.map.has(name);
 
-    hasEmitters = () => this.emitters.size > 0;
+    hasEmitters = (): boolean => this.emitters.size > 0;
 
-    updateEmitters = dt => {
+    updateEmitters = (dt: number): void => {
         this.toDispose = [];
         this.emitters.forEach(emitter => {
             this.updateSingleEmitter(emitter, dt);
         });
     };
 
-    updateSingleEmitter(emitter, dt) {
+    updateSingleEmitter(emitter: any, dt: number): void {
         if (!emitter.isProtonEmitter()) {
             emitter.update(dt);
         }
@@ -130,14 +145,14 @@ export class Particles {
         }
     }
 
-    disposeDeadEmitters() {
+    disposeDeadEmitters(): void {
         this.toDispose.forEach(uuid => {
             const emitter = this.emitters.get(uuid);
 
             if (!emitter) return;
 
             if (emitter.getType() === GROUP) {
-                emitter.forEach(single => {
+                emitter.forEach((single: any) => {
                     if (single.isProtonEmitter()) this.removeProtonEmitter(single);
                 });
             } else if (emitter.isProtonEmitter()) {
@@ -151,14 +166,14 @@ export class Particles {
         this.toDispose = [];
     }
 
-    update(dt) {
+    update(dt: number): void {
         if (!this.isInitialised()) return;
         this.proton.update(dt);
         this.updateEmitters(dt);
         this.disposeDeadEmitters();
     }
 
-    dispose() {
+    dispose(): void {
         if (this.isInitialised()) {
             this.proton.destroy();
             this.proton = null;

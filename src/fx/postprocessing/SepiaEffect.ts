@@ -27,7 +27,12 @@ const SepiaShader = {
     ].join("\n"),
 };
 
-export default ({ value = 1.0, renderToScreen = false }) => {
+export interface SepiaEffectOptions {
+    value?: number;
+    renderToScreen?: boolean;
+}
+
+export default ({ value = 1.0, renderToScreen = false }: SepiaEffectOptions): ShaderPass => {
     const shader = SepiaShader;
     shader.uniforms.amount.value = value;
 

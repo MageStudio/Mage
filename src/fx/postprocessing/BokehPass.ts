@@ -16,8 +16,27 @@ import Pass, { FullScreenQuad } from "./passes/Pass";
 
 import BokehShader from "./shaders/BokehShader";
 
+export interface BokehPassParams {
+    focus?: number;
+    aspect?: number;
+    aperture?: number;
+    maxblur?: number;
+    width?: number;
+    height?: number;
+    renderToScreen?: boolean;
+}
+
 export default class BokehPass extends Pass {
-    constructor(scene, camera, params) {
+    declare scene: any;
+    declare camera: any;
+    declare renderTargetDepth: WebGLRenderTarget;
+    declare materialDepth: MeshDepthMaterial;
+    declare materialBokeh: ShaderMaterial;
+    declare uniforms: { [uniform: string]: any };
+    declare fsQuad: FullScreenQuad;
+    declare _oldClearColor: Color;
+
+    constructor(scene: any, camera: any, params: BokehPassParams) {
         super();
 
         const {
@@ -74,19 +93,19 @@ export default class BokehPass extends Pass {
         this.renderToScreen = renderToScreen;
     }
 
-    setFocus(focus) {
+    setFocus(focus: number): void {
         this.uniforms.focus.value = focus;
     }
 
-    setAperture(aperture) {
+    setAperture(aperture: number): void {
         this.uniforms.aperture.value = aperture;
     }
 
-    setMaxBlur(maxblur) {
+    setMaxBlur(maxblur: number): void {
         this.uniforms.maxblur.value = maxblur;
     }
 
-    render(renderer, writeBuffer, readBuffer /*, deltaTime, maskActive*/) {
+    render(renderer: any, writeBuffer: any, readBuffer: any /*, deltaTime, maskActive*/): void {
         this.scene.overrideMaterial = this.materialDepth;
 
         renderer.getClearColor(this._oldClearColor);

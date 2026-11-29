@@ -13,7 +13,18 @@ import Config from "../../core/config";
 import PixelEffect from "./PixelEffect";
 import OutlineEffect from "./OutlineEffect";
 
+export interface EffectDescription {
+    effect: any;
+    isClass: boolean;
+}
+
 export class PostProcessing {
+    declare map: { [effectId: string]: EffectDescription };
+    declare effects: any[];
+    declare customs: any[];
+    declare enabled: boolean;
+    declare composer: EffectComposer | undefined;
+
     constructor() {
         this.map = {
             [EFFECTS.SEPIA]: {
@@ -55,9 +66,9 @@ export class PostProcessing {
         this.enabled = false;
     }
 
-    isEnabled = () => this.enabled && (!!this.effects.length || !!this.customs.length);
+    isEnabled = (): boolean => this.enabled && (!!this.effects.length || !!this.customs.length);
 
-    init = () => {
+    init = (): void => {
         const { enabled = false } = Config.postprocessing();
         this.enabled = enabled;
 
@@ -69,7 +80,7 @@ export class PostProcessing {
         }
     };
 
-    dispose = () => {
+    dispose = (): void => {
         window.removeEventListener("resize", this.onWindowResize);
 
         // effects are also in composer.passes; a Set avoids disposing them twice
@@ -79,7 +90,7 @@ export class PostProcessing {
             ...this.customs,
         ]);
 
-        disposables.forEach(item => {
+        disposables.forEach((item: any) => {
             if (item && typeof item.dispose === "function") item.dispose();
         });
 
@@ -92,7 +103,7 @@ export class PostProcessing {
         this.customs = [];
     };
 
-    onWindowResize = () => {
+    onWindowResize = (): void => {
         const { h, w } = Config.screen();
 
         this.composer.setSize(w, h);
@@ -104,12 +115,12 @@ export class PostProcessing {
         });
     };
 
-    get(id) {
+    get(id: string): EffectDescription | null {
         return this.map[id] || null;
     }
 
-    static createEffect({ effect, isClass }, options) {
-        let pass;
+    static createEffect({ effect, isClass }: EffectDescription, options?: any): any {
+        let pass: any;
         if (effect && !isClass) {
             pass = effect(options);
         } else if (effect && isClass) {
@@ -119,18 +130,18 @@ export class PostProcessing {
         return pass;
     }
 
-    addEffectToComposer = effect => {
+    addEffectToComposer = (effect: any): void => {
         this.composer.addPass(effect);
         this.effects.push(effect);
         this.composer.ensureLastPassIsRendered();
     };
 
-    addEffectToCustomEffects = effect => {
+    addEffectToCustomEffects = (effect: any): void => {
         this.customs.push(effect);
     };
 
-    add = (desiredEffect, options = {}) => {
-        let effect;
+    add = (desiredEffect: string | EffectDescription, options: any = {}): any => {
+        let effect: any;
         if (typeof desiredEffect === "string") {
             const effectDescription = this.get(desiredEffect);
             if (effectDescription) {
@@ -156,7 +167,7 @@ export class PostProcessing {
         }
     };
 
-    render(dt) {
+    render(dt?: number): void {
         const scene = Scene.getScene();
         const camera = Scene.getCameraBody();
 

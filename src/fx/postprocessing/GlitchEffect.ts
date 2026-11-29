@@ -2,8 +2,19 @@ import { DataTexture, FloatType, MathUtils, RGBFormat, ShaderMaterial, UniformsU
 import Pass, { FullScreenQuad } from "./passes/Pass";
 import DigitalGlitch from "./shaders/DigitalGlitchShader";
 
+export interface GlitchEffectOptions {
+    dt_size?: number;
+}
+
 export default class GlitchEffect extends Pass {
-    constructor({ dt_size = 64 }) {
+    declare uniforms: { [uniform: string]: any };
+    declare material: ShaderMaterial;
+    declare fsQuad: FullScreenQuad;
+    declare goWild: boolean;
+    declare curF: number;
+    declare randX: number;
+
+    constructor({ dt_size = 64 }: GlitchEffectOptions) {
         super();
 
         this.uniforms = UniformsUtils.clone(DigitalGlitch.uniforms);
@@ -22,20 +33,20 @@ export default class GlitchEffect extends Pass {
         this.generateTrigger();
     }
 
-    shouldGoWild(flag) {
+    shouldGoWild(flag: boolean): void {
         this.goWild = flag;
     }
 
-    generateTrigger() {
+    generateTrigger(): void {
         this.randX = MathUtils.randInt(120, 240);
     }
 
-    generateHeightmap(dt_size) {
+    generateHeightmap(dt_size: number): DataTexture {
         const data_arr = new Float32Array(dt_size * dt_size * 3);
         const length = dt_size * dt_size;
 
         for (let i = 0; i < length; i++) {
-            let val = MathUtils.randFloat(0, 1);
+            const val = MathUtils.randFloat(0, 1);
             data_arr[i * 3 + 0] = val;
             data_arr[i * 3 + 1] = val;
             data_arr[i * 3 + 2] = val;
@@ -44,7 +55,7 @@ export default class GlitchEffect extends Pass {
         return new DataTexture(data_arr, dt_size, dt_size, RGBFormat, FloatType);
     }
 
-    render(renderer, writeBuffer, readBuffer) {
+    render(renderer: any, writeBuffer: any, readBuffer: any): void {
         this.uniforms["tDiffuse"].value = readBuffer.texture;
         this.uniforms["seed"].value = Math.random(); //default seeding
         this.uniforms["byp"].value = 0;

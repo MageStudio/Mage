@@ -34,13 +34,58 @@ const replaceDepthToViewZ = (string, camera) => {
     return string.replace(/DEPTH_TO_VIEW_Z/g, type + "DepthToViewZ");
 };
 
+export interface SelectiveOutlineOptions {
+    resolution?: { x?: number; y?: number };
+    selectedObjects?: any[];
+    visibleEdgeColor?: any;
+    hiddenEdgeColor?: any;
+}
+
 export default class SelectiveOutline extends Pass {
+    declare _oldClearColor: any;
+    declare _visibilityCache: any;
+    declare copyUniforms: any;
+    declare depthMaterial: any;
+    declare downSampleRatio: any;
+    declare edgeDetectionMaterial: any;
+    declare edgeGlow: any;
+    declare edgeStrength: any;
+    declare edgeThickness: any;
+    declare fsQuad: any;
+    declare hiddenEdgeColor: any;
+    declare materialCopy: any;
+    declare oldClearAlpha: any;
+    declare overlayMaterial: any;
+    declare patternTexture: any;
+    declare prepareMaskMaterial: any;
+    declare pulsePeriod: any;
+    declare renderCamera: any;
+    declare renderScene: any;
+    declare renderTargetBlurBuffer1: any;
+    declare renderTargetBlurBuffer2: any;
+    declare renderTargetDepthBuffer: any;
+    declare renderTargetEdgeBuffer1: any;
+    declare renderTargetEdgeBuffer2: any;
+    declare renderTargetMaskBuffer: any;
+    declare renderTargetMaskDownSampleBuffer: any;
+    declare resolution: any;
+    declare resolutionX: any;
+    declare resolutionY: any;
+    declare selectedObjects: any;
+    declare separableBlurMaterial1: any;
+    declare separableBlurMaterial2: any;
+    declare tempPulseColor1: any;
+    declare tempPulseColor2: any;
+    declare textureMatrix: any;
+    declare usePatternTexture: any;
+    declare visibleEdgeColor: any;
+
     constructor({
         resolution = {},
         selectedObjects = [],
         visibleEdgeColor = PALETTES.BASE.WHITE,
         hiddenEdgeColor = PALETTES.BASE.WHITE,
-    }) {
+    }: SelectiveOutlineOptions) {
         super();
 
         this.isPass = true;

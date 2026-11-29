@@ -6,7 +6,7 @@ export default class ClearMaskPass extends Pass {
         this.needsSwap = false;
     }
 
-    render(renderer /*, writeBuffer, readBuffer, deltaTime, maskActive */) {
+    render(renderer: any /*, writeBuffer, readBuffer, deltaTime, maskActive */): void {
         renderer.state.buffers.stencil.setLocked(false);
         renderer.state.buffers.stencil.setTest(false);
     }

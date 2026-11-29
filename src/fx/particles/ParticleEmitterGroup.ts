@@ -1,15 +1,32 @@
 import { Object3D } from "three";
 import { EMITTER_NOT_FOUND, ELEMENT_NOT_SET } from "../../lib/messages";
+import type { EmitterHelpersOptions } from "./ParticleEmitter";
 import { PARTICLE_EMITTER_TYPES } from "./constants";
 import Entity from "../../entities/Entity";
+import type { EntityJSON, EntityOptions, SetBodyOptions, Vector3Like } from "../../entities/Entity";
 import { ENTITY_TYPES } from "../../entities/constants";
 import Scene from "../../core/Scene";
 import { generateRandomName } from "../../lib/uuid";
 import HelperSprite from "../../entities/base/HelperSprite";
 import { TAGS } from "../../lib/constants";
 
+export interface ParticleEmitterGroupOptions extends EntityOptions {
+    name?: string;
+    system?: any[];
+    autoEmit?: boolean;
+    emitWhenEditing?: boolean;
+    addUniverse?: boolean;
+}
+
 export default class ParticleEmitterGroup extends Entity {
-    constructor(options = {}) {
+    declare system: Map<string, any>;
+    declare particleConfig: any;
+    declare preset: string | null;
+    declare _sceneEmitter: boolean;
+    declare isUsingHelper: boolean | undefined;
+    declare holder: HelperSprite | undefined;
+
+    constructor(options: ParticleEmitterGroupOptions = {}) {
         super({ tag: "particle " });
 
         const {
@@ -43,7 +60,7 @@ export default class ParticleEmitterGroup extends Entity {
         }
     }
 
-    setBody({ body }) {
+    setBody({ body }: SetBodyOptions): void {
         this.body = body;
 
         if (this.hasBody()) {
@@ -51,7 +68,7 @@ export default class ParticleEmitterGroup extends Entity {
         }
     }
 
-    addToScene() {
+    addToScene(): void {
         const { addUniverse = true } = this.options;
 
         if (this.hasBody()) {
@@ -61,7 +78,7 @@ export default class ParticleEmitterGroup extends Entity {
         }
     }
 
-    isProtonEmitter() {
+    isProtonEmitter(): boolean {
         let result = false;
         this.system.forEach(emitter => {
             if (emitter.isProtonEmitter()) result = true;
@@ -69,15 +86,15 @@ export default class ParticleEmitterGroup extends Entity {
         return result;
     }
 
-    getType() {
+    getType(): string {
         return PARTICLE_EMITTER_TYPES.GROUP;
     }
 
-    hasSystem() {
-        return !!this.system && !!this.system.size > 0;
+    hasSystem(): boolean {
+        return !!this.system && this.system.size > 0;
     }
 
-    isSystemDead() {
+    isSystemDead(): boolean {
         let allDead = true;
         this.system.forEach(emitter => {
             if (!emitter.isSystemDead()) allDead = false;
@@ -85,18 +102,18 @@ export default class ParticleEmitterGroup extends Entity {
         return this.system.size > 0 && allDead;
     }
 
-    setSystem(system = []) {
+    setSystem(system: any[] = []): void {
         system.forEach(emitter => {
             this.add(emitter);
             this.system.set(emitter.getName(), emitter);
         });
     }
 
-    getSystem() {
+    getSystem(): Map<string, any> {
         return this.system;
     }
 
-    getEmitter(name) {
+    getEmitter(name: string): any {
         const emitter = this.system.get(name);
 
         if (emitter) {
@@ -106,74 +123,74 @@ export default class ParticleEmitterGroup extends Entity {
         }
     }
 
-    forEach(cb) {
+    forEach(cb: (emitter: any) => void): void {
         this.system.forEach(emitter => cb(emitter));
     }
 
-    emit(duration, life) {
+    emit(duration?: number, life?: number): void {
         if (this.hasSystem()) {
             const d = duration !== undefined ? duration : this.getEmitDurationValue();
             this.system.forEach(emitter => emitter.emit(d, life));
         }
     }
 
-    stop() {
+    stop(): void {
         if (this.hasSystem()) {
             this.system.forEach(emitter => emitter.stop());
         }
     }
 
     // Override in subclasses to rebuild from particleConfig
-    rebuild() {}
+    rebuild(): void {}
 
-    setAutoEmit(autoEmit) {
+    setAutoEmit(autoEmit: boolean): void {
         this.particleConfig.autoEmit = autoEmit;
     }
 
-    getAutoEmit() {
+    getAutoEmit(): boolean {
         return this.particleConfig.autoEmit;
     }
 
-    setEmitWhenEditing(emitWhenEditing) {
+    setEmitWhenEditing(emitWhenEditing: boolean): void {
         this.particleConfig.emitWhenEditing = emitWhenEditing;
     }
 
-    getEmitWhenEditing() {
+    getEmitWhenEditing(): boolean {
         return this.particleConfig.emitWhenEditing;
     }
 
-    setEmitMode(emitMode) {
+    setEmitMode(emitMode: string): void {
         this.particleConfig.emitMode = emitMode;
     }
 
-    getEmitMode() {
+    getEmitMode(): string {
         return this.particleConfig.emitMode || "continuous";
     }
 
-    setEmitDuration(emitDuration) {
+    setEmitDuration(emitDuration: number): void {
         this.particleConfig.emitDuration = emitDuration;
     }
 
-    getEmitDuration() {
+    getEmitDuration(): number {
         return this.particleConfig.emitDuration || 1;
     }
 
-    getEmitDurationValue() {
+    getEmitDurationValue(): number {
         const mode = this.getEmitMode();
         if (mode === "continuous") return Infinity;
         if (mode === "burst") return 0.1;
         return this.getEmitDuration();
     }
 
-    setParticleConfig(config) {
+    setParticleConfig(config: any): void {
         this.particleConfig = config;
     }
 
-    getParticleConfig() {
+    getParticleConfig(): any {
         return this.particleConfig;
     }
 
-    addHolder(name = "particleholder", size = 0.15) {
+    addHolder(name = "particleholder", size = 0.15): boolean {
         const holderSprite = new HelperSprite(size, size, name, { name });
 
         if (holderSprite) {
@@ -191,20 +208,26 @@ export default class ParticleEmitterGroup extends Entity {
         return false;
     }
 
-    addHelpers({ holderName = "particleholder", holderSize = 0.15 } = {}) {
+    addHelpers({
+        holderName = "particleholder",
+        holderSize = 0.15,
+    }: EmitterHelpersOptions = {}): void {
         this.addHolder(holderName, holderSize);
         this.isUsingHelper = true;
     }
 
-    usingHelper() {
+    usingHelper(): boolean {
         return !!this.isUsingHelper;
     }
 
-    hasHolder() {
+    hasHolder(): boolean {
         return !!this.holder;
     }
 
-    setPosition(where, { updateHolder = true } = {}) {
+    setPosition(
+        where: Vector3Like,
+        { updateHolder = true }: { updateHolder?: boolean } = {},
+    ): void {
         super.setPosition(where);
 
         if (this.hasHolder() && updateHolder) {
@@ -212,23 +235,23 @@ export default class ParticleEmitterGroup extends Entity {
         }
     }
 
-    setPreset(preset) {
+    setPreset(preset: string | null): void {
         this.preset = preset;
     }
 
-    getPreset() {
+    getPreset(): string | null {
         return this.preset;
     }
 
-    setSceneEmitter(value) {
+    setSceneEmitter(value: boolean): void {
         this._sceneEmitter = !!value;
     }
 
-    isSceneEmitter() {
+    isSceneEmitter(): boolean {
         return this._sceneEmitter;
     }
 
-    toJSON(parseJSON = false) {
+    toJSON(parseJSON = false): EntityJSON {
         const base = super.toJSON(parseJSON);
         if (!base) return base;
 
@@ -239,7 +262,7 @@ export default class ParticleEmitterGroup extends Entity {
         };
     }
 
-    dispose() {
+    dispose(): void {
         if (this.holder) {
             this.holder.dispose();
             this.holder = undefined;
@@ -248,7 +271,7 @@ export default class ParticleEmitterGroup extends Entity {
         this.system.forEach(emitter => emitter.dispose());
     }
 
-    update(dt) {
+    update(dt: number): void {
         super.update(dt);
 
         if (this.usingHelper()) {

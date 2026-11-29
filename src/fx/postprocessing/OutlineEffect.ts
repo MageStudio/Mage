@@ -63,13 +63,37 @@ const DEFAULT_COLOR = 0x000000;
 const DEFAULT_ALPHA = 1.0;
 const DEFAULT_KEEPALIVE = false;
 
+export interface OutlineEffectOptions {
+    defaultThickness?: number;
+    defaultColor?: number;
+    defaultAlpha?: number;
+    defaultKeepAlive?: boolean;
+}
+
 export default class OutlineEffect {
+    declare autoClear: any;
+    declare cache: any;
+    declare defaultAlpha: any;
+    declare defaultColor: any;
+    declare defaultKeepAlive: any;
+    declare defaultThickness: any;
+    declare domElement: any;
+    declare enabled: any;
+    declare fragmentShader: any;
+    declare originalMaterials: any;
+    declare originalOnBeforeRenders: any;
+    declare removeThresholdCount: any;
+    declare renderer: any;
+    declare shadowMap: any;
+    declare uniformsOutline: any;
+    declare vertexShader: any;
+
     constructor({
         defaultThickness = DEFAULT_THICKNESS,
         defaultColor = DEFAULT_COLOR,
         defaultAlpha = DEFAULT_ALPHA,
         defaultKeepAlive = DEFAULT_KEEPALIVE,
-    }) {
+    }: OutlineEffectOptions) {
         this.enabled = true;
 
         this.renderer = Scene.getRenderer();
@@ -224,17 +248,21 @@ export default class OutlineEffect {
         let renderTarget;
         let forceClear = false;
 
+        // eslint-disable-next-line prefer-rest-params
         if (arguments[3] !== undefined) {
             console.warn(
                 "THREE.OutlineEffect.render(): the renderTarget argument has been removed. Use .setRenderTarget() instead.",
             );
+            // eslint-disable-next-line prefer-rest-params
             renderTarget = arguments[3];
         }
 
+        // eslint-disable-next-line prefer-rest-params
         if (arguments[4] !== undefined) {
             console.warn(
                 "THREE.OutlineEffect.render(): the forceClear argument has been removed. Use .clear() instead.",
             );
+            // eslint-disable-next-line prefer-rest-params
             forceClear = arguments[4];
         }
 
@@ -304,7 +332,8 @@ export default class OutlineEffect {
             vertexShader: this.vertexShader,
             fragmentShader: this.fragmentShader,
             side: BackSide,
-        });
+            // TODO(ts): `type` is not a ShaderMaterial parameter in three's typings
+        } as any);
     };
 
     getOutlineMaterialFromCache = originalMaterial => {

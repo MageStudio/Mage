@@ -65,6 +65,7 @@ const ConvolutionShader = {
             return Math.exp(-(x * x) / (2.0 * sigma * sigma));
         }
 
+        /* eslint-disable prefer-const */
         let i,
             values,
             sum,
@@ -81,6 +82,8 @@ const ConvolutionShader = {
             values[i] = gauss(i - halfWidth, sigma);
             sum += values[i];
         }
+
+        /* eslint-enable prefer-const */
 
         // normalize the kernel
 

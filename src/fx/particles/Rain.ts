@@ -1,6 +1,7 @@
 import Proton from "three.proton";
 import ProtonParticleEmitter from "./ProtonParticleEmitter";
 import { ENTITY_TYPES } from "../../entities/constants";
+import type { ProtonParticleEmitterOptions } from "./ProtonParticleEmitter";
 
 const getRainRate = particleCount =>
     new Proton.Rate(
@@ -24,8 +25,19 @@ const getRainBehaviours = (strength, colors) => [
     new Proton.RandomDrift(0.5, 0, 0.5, 0.5),
 ];
 
+export interface RainOptions extends ProtonParticleEmitterOptions {
+    texture?: any;
+    size?: number;
+    strength?: number;
+    area?: number;
+    particleCount?: number;
+    colors?: any[];
+    autoEmit?: boolean;
+    emitWhenEditing?: boolean;
+}
+
 export default class Rain extends ProtonParticleEmitter {
-    constructor(options = {}) {
+    constructor(options: RainOptions = {}) {
         const {
             texture,
             size = 1,
@@ -63,7 +75,7 @@ export default class Rain extends ProtonParticleEmitter {
         });
     }
 
-    rebuild() {
+    rebuild(): void {
         const config = this.getParticleConfig();
         const {
             texture,
@@ -82,48 +94,48 @@ export default class Rain extends ProtonParticleEmitter {
         });
     }
 
-    setSize(size) {
+    setSize(size: number): void {
         this.particleConfig.size = size;
         this.rebuild();
     }
 
-    getSize() {
+    getSize(): number {
         return this.particleConfig.size;
     }
 
-    setStrength(strength) {
+    setStrength(strength: number): void {
         this.particleConfig.strength = strength;
         this.rebuild();
     }
 
-    getStrength() {
+    getStrength(): number {
         return this.particleConfig.strength;
     }
 
-    setArea(area) {
+    setArea(area: number): void {
         this.particleConfig.area = area;
         this.rebuild();
     }
 
-    getArea() {
+    getArea(): number {
         return this.particleConfig.area;
     }
 
-    setParticleCount(particleCount) {
+    setParticleCount(particleCount: number): void {
         this.particleConfig.particleCount = particleCount;
         this.rebuild();
     }
 
-    getParticleCount() {
+    getParticleCount(): number {
         return this.particleConfig.particleCount;
     }
 
-    setColors(colors) {
+    setColors(colors: any[]): void {
         this.particleConfig.colors = colors;
         this.rebuild();
     }
 
-    getColors() {
+    getColors(): any[] {
         return this.particleConfig.colors;
     }
 }

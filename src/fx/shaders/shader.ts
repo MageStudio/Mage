@@ -2,7 +2,17 @@ import { ShaderMaterial } from "three";
 import Shaders from "./Shaders";
 
 export default class Shader {
-    constructor(name, attributes, uniforms, options) {
+    declare instance: any;
+    declare name: string;
+    declare vertex: string;
+    declare fragment: string;
+    declare attributes: any;
+    declare uniforms: any;
+    declare material: ShaderMaterial;
+    // TODO(ts): `shader` is never assigned, so constructing a Shader throws
+    declare shader: any;
+
+    constructor(name: string, attributes?: any, uniforms?: any, options?: any) {
         this.instance = Shaders.get(name);
 
         if (!this.instance) {
@@ -13,7 +23,7 @@ export default class Shader {
             this.uniforms = uniforms ? uniforms : this.shader.uniforms;
 
             //creating shader options
-            var object = {
+            const object: { [key: string]: any } = {
                 attributes: this.attributes,
                 uniforms: this.uniforms,
                 vertexShader: this.shader.vertex,
@@ -21,7 +31,7 @@ export default class Shader {
             };
 
             //storing user options in shader options
-            var opt = options ? options : this.shader.options;
+            const opt = options ? options : this.shader.options;
             for (const o in opt) {
                 object[o] = opt[o];
             }

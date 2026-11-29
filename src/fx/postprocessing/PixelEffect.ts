@@ -37,8 +37,13 @@ const PixelShader = {
     ].join("\n"),
 };
 
+export interface PixelEffectOptions {
+    pixelSize?: number;
+    renderToScreen?: boolean;
+}
+
 export default class PixelEffect extends ShaderPass {
-    constructor({ pixelSize = 16, renderToScreen = false }) {
+    constructor({ pixelSize = 16, renderToScreen = false }: PixelEffectOptions) {
         const { h, w, devicePixelRatio } = Config.screen();
 
         super(PixelShader);
@@ -50,11 +55,11 @@ export default class PixelEffect extends ShaderPass {
         this.uniforms["resolution"].value.multiplyScalar(devicePixelRatio);
     }
 
-    setPixelSize(pixelSize = 16) {
+    setPixelSize(pixelSize = 16): void {
         this.uniforms["pixelSize"].value = pixelSize;
     }
 
-    onWindowResize() {
+    onWindowResize(): void {
         const { h, w, devicePixelRatio } = Config.screen();
 
         this.uniforms["resolution"].value.set(w, h).multiplyScalar(devicePixelRatio);
