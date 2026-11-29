@@ -1,4 +1,5 @@
 import Light from "./light";
+import type { LightOptions, LightHelpersOptions } from "./light";
 import Scene from "../core/Scene";
 import { HemisphereLight as THREEHemisphereLight, HemisphereLightHelper } from "three";
 import { ENTITY_TYPES } from "../entities/constants";
@@ -12,8 +13,26 @@ const DEFAULT_GROUND_COLOR = 0x555555;
 
 const GREEN = 0x2ecc71;
 
+export interface HemisphereColor {
+    sky?: any;
+    ground?: any;
+}
+
+export interface HemisphereLightOptions extends LightOptions {
+    color?: HemisphereColor;
+}
+
+export interface SetHemisphereLightOptions {
+    light?: THREEHemisphereLight;
+    color?: HemisphereColor;
+    intensity?: number;
+}
+
 export default class HemisphereLight extends Light {
-    constructor(options = {}) {
+    declare body: THREEHemisphereLight & Record<string, any>;
+    declare helper: any;
+
+    constructor(options: HemisphereLightOptions = {}) {
         const {
             color = {
                 sky: DEFAULT_SKY_COLOR,
@@ -38,7 +57,7 @@ export default class HemisphereLight extends Light {
             ground: DEFAULT_GROUND_COLOR,
         },
         intensity = DEFAULT_INTENSITY,
-    }) {
+    }: SetHemisphereLightOptions): void {
         if (light) {
             this.setBody({ body: light });
         } else {
@@ -51,7 +70,7 @@ export default class HemisphereLight extends Light {
         }
     }
 
-    setColor = ({ sky, ground } = {}) => {
+    setColor = ({ sky, ground }: HemisphereColor = {}): void => {
         if (sky !== undefined) {
             if (typeof sky === "object" && "r" in sky && "g" in sky && "b" in sky) {
                 this.getBody().color.setRGB(sky.r, sky.g, sky.b);
@@ -68,22 +87,25 @@ export default class HemisphereLight extends Light {
         }
     };
 
-    getColor = () => {
+    getColor = (): { sky: any; ground: any } => {
         return {
             sky: this.getBody().color,
             ground: this.getBody().groundColor,
         };
     };
 
-    addHelpers({ holderName = "hemispherelightholder", holderSize = 0.05 } = {}) {
+    addHelpers({
+        holderName = "hemispherelightholder",
+        holderSize = 0.05,
+    }: LightHelpersOptions = {}): void {
         this.helper = new HemisphereLightHelper(this.getBody(), 2, GREEN);
 
         // Set to layer 1 ONLY so mirrors don't render light helpers
         // Disable depth test so helpers always render on top of sky/water
-        const setMaterialDepth = material => {
+        const setMaterialDepth = (material: any) => {
             if (!material) return;
             const mats = Array.isArray(material) ? material : [material];
-            mats.forEach(mat => {
+            mats.forEach((mat: any) => {
                 mat.depthTest = false;
                 mat.depthWrite = false;
                 mat.transparent = true;
@@ -94,7 +116,7 @@ export default class HemisphereLight extends Light {
         this.helper.layers.set(1);
         this.helper.renderOrder = 999;
         setMaterialDepth(this.helper.material);
-        this.helper.traverse(child => {
+        this.helper.traverse((child: any) => {
             child.layers.set(1);
             child.renderOrder = 999;
             setMaterialDepth(child.material);
@@ -107,7 +129,7 @@ export default class HemisphereLight extends Light {
         Scene.add(this.helper, null, false);
     }
 
-    update(dt) {
+    update(dt: number): void {
         super.update(dt);
         if (this.usingHelper()) {
             this.setPosition(this.holder.getPosition(), { updateHolder: false });
@@ -124,7 +146,7 @@ export default class HemisphereLight extends Light {
         };
     }
 
-    static create(data = {}) {
+    static create(data: HemisphereLightOptions = {}): HemisphereLight {
         const { color, intensity, name, position } = data;
         return new HemisphereLight({ color, intensity, name, position });
     }

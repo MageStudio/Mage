@@ -1,4 +1,6 @@
 import { CascadeShadowMaps } from "./csm/CascadeShadowMaps";
+import type { CascadeShadowMapsOptions } from "./csm/CascadeShadowMaps";
+import type Light from "./light";
 
 export const POINTLIGHT = "pointlight";
 export const AMBIENTLIGHT = "ambientlight";
@@ -7,30 +9,33 @@ export const SPOTLIGHT = "spotlight";
 export const HEMISPHERELIGHT = "hemisphere";
 
 export class Lights {
+    declare lights: Light[];
+    declare csm: CascadeShadowMaps | undefined;
+
     constructor() {
         this.lights = [];
         this.csm = undefined;
     }
 
-    getLights() {
+    getLights(): Light[] {
         return this.lights;
     }
 
-    isUsingCascadeShadowMaps() {
+    isUsingCascadeShadowMaps(): boolean {
         return !!this.csm;
     }
 
-    createCascadeShadowMaps(options = {}) {
+    createCascadeShadowMaps(options: CascadeShadowMapsOptions = {}): CascadeShadowMaps {
         this.csm = new CascadeShadowMaps(options);
 
         return this.csm;
     }
 
-    add(light) {
+    add(light: Light): void {
         this.lights.push(light);
     }
 
-    dispose() {
+    dispose(): void {
         this.lights = [];
         if (this.csm) {
             this.csm.dispose();
@@ -38,13 +43,13 @@ export class Lights {
         }
     }
 
-    update(_dt) {
+    update(_dt?: number): void {
         if (this.isUsingCascadeShadowMaps()) {
             this.csm.update();
         }
     }
 
-    toJSON(parseJSON = false) {
+    toJSON(parseJSON = false): { lights: any[] } {
         return {
             lights: this.lights.map(l => l.toJSON(parseJSON)),
         };

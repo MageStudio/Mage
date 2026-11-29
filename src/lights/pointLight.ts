@@ -1,4 +1,5 @@
 import Light from "./light";
+import type { LightOptions, LightHelpersOptions } from "./light";
 import Scene from "../core/Scene";
 import Config from "../core/config";
 
@@ -18,8 +19,44 @@ const DEFAULT_BIAS = -0.0001;
 const WHITE = 0xffffff;
 const GREEN = 0x2ecc71;
 
+export interface PointLightOptions extends LightOptions {
+    distance?: number;
+    decay?: number;
+    near?: number;
+    far?: number;
+    mapSize?: number;
+    bias?: number;
+}
+
+export interface SetPointLightOptions {
+    light?: THREEPointLight;
+    color?: any;
+    intensity?: number;
+    distance?: number;
+    decay?: number;
+}
+
+// Serialized point light, as read back by PointLight.create.
+export interface PointLightData extends LightOptions {
+    distance?: number;
+    decay?: number;
+    bias?: number;
+    mapSize?: number;
+    shadowCamera?: { near?: number; far?: number };
+}
+
 export default class PointLight extends Light {
-    constructor(options = {}) {
+    declare body: THREEPointLight & { shadow: { camera: any } } & Record<string, any>;
+    declare helper: any;
+    declare shadowHelper: any;
+    declare near: number;
+    declare far: number;
+    declare mapSize: number;
+    declare bias: number;
+    declare distance: number;
+    declare decay: number;
+
+    constructor(options: PointLightOptions = {}) {
         const {
             color = WHITE,
             intensity = DEFAULT_INTENSITY,
@@ -42,7 +79,7 @@ export default class PointLight extends Light {
         intensity = DEFAULT_INTENSITY,
         distance = DEFAULT_DISTANCE,
         decay = DEFAULT_DECAY,
-    }) {
+    }: SetPointLightOptions): void {
         if (light) {
             this.setBody({ body: light });
         } else {
@@ -56,7 +93,7 @@ export default class PointLight extends Light {
         }
     }
 
-    postLightCreation() {
+    postLightCreation(): void {
         const { position = DEFAULT_POSITION } = this.options;
 
         this.setPosition(position);
@@ -64,7 +101,7 @@ export default class PointLight extends Light {
         this.addToScene();
     }
 
-    setLightShadows() {
+    setLightShadows(): void {
         const {
             near = DEFAULT_NEAR,
             far = DEFAULT_FAR,
@@ -80,27 +117,27 @@ export default class PointLight extends Light {
         }
     }
 
-    setDistance(distance = DEFAULT_DISTANCE) {
+    setDistance(distance = DEFAULT_DISTANCE): void {
         this.distance = distance;
 
         this.getBody().distance = distance;
     }
 
-    getDistance() {
+    getDistance(): number {
         return this.distance;
     }
 
-    setDecay(decay = DEFAULT_DECAY) {
+    setDecay(decay = DEFAULT_DECAY): void {
         this.decay = decay;
 
         this.getBody().decay = decay;
     }
 
-    getDecay() {
+    getDecay(): number {
         return this.decay;
     }
 
-    setShadowCameraNearFar = (near = DEFAULT_NEAR, far = DEFAULT_FAR) => {
+    setShadowCameraNearFar = (near = DEFAULT_NEAR, far = DEFAULT_FAR): void => {
         this.near = near;
         this.far = far;
 
@@ -116,44 +153,47 @@ export default class PointLight extends Light {
         this.getBody().shadow.camera.updateProjectionMatrix();
     };
 
-    getShadowCameraNearFar() {
+    getShadowCameraNearFar(): { near: number; far: number } {
         return {
             near: this.near,
             far: this.far,
         };
     }
 
-    setMapSize(mapSize = DEFAULT_MAP_SIZE) {
+    setMapSize(mapSize = DEFAULT_MAP_SIZE): void {
         this.mapSize = mapSize;
 
         this.getBody().shadow.mapSize.height = mapSize;
         this.getBody().shadow.mapSize.width = mapSize;
     }
 
-    getMapSize() {
+    getMapSize(): number {
         return this.mapSize;
     }
 
-    setBias = (bias = DEFAULT_BIAS) => {
+    setBias = (bias = DEFAULT_BIAS): void => {
         this.bias = bias;
 
         this.getBody().shadow.bias = bias;
     };
 
-    getBias() {
+    getBias(): number {
         return this.bias;
     }
 
-    addHelpers({ holderName = "pointlightholder", holderSize = 0.05 } = {}) {
+    addHelpers({
+        holderName = "pointlightholder",
+        holderSize = 0.05,
+    }: LightHelpersOptions = {}): void {
         this.helper = new PointLightHelper(this.getBody(), 2, GREEN);
         this.shadowHelper = new CameraHelper(this.getBody().shadow.camera);
 
         // Set to layer 1 ONLY so mirrors don't render light helpers
         // Disable depth test so helpers always render on top of sky/water
-        const setMaterialDepth = material => {
+        const setMaterialDepth = (material: any) => {
             if (!material) return;
             const mats = Array.isArray(material) ? material : [material];
-            mats.forEach(mat => {
+            mats.forEach((mat: any) => {
                 mat.depthTest = false;
                 mat.depthWrite = false;
                 mat.transparent = true;
@@ -161,11 +201,11 @@ export default class PointLight extends Light {
             });
         };
 
-        [this.helper, this.shadowHelper].forEach(helper => {
+        [this.helper, this.shadowHelper].forEach((helper: any) => {
             helper.layers.set(1);
             helper.renderOrder = 999;
             setMaterialDepth(helper.material);
-            helper.traverse(child => {
+            helper.traverse((child: any) => {
                 child.layers.set(1);
                 child.renderOrder = 999;
                 setMaterialDepth(child.material);
@@ -180,7 +220,7 @@ export default class PointLight extends Light {
         this.isUsingHelper = true;
     }
 
-    update(dt) {
+    update(dt: number): void {
         super.update(dt);
         if (this.usingHelper()) {
             this.helper.update();
@@ -192,7 +232,7 @@ export default class PointLight extends Light {
         }
     }
 
-    toJSON(parseJSON) {
+    toJSON(parseJSON?: boolean) {
         return {
             ...super.toJSON(parseJSON),
             distance: this.getDistance(),
@@ -203,7 +243,7 @@ export default class PointLight extends Light {
         };
     }
 
-    static create(data = {}) {
+    static create(data: PointLightData = {}): PointLight {
         const { color, intensity, name, position, distance, decay, bias, mapSize, shadowCamera } =
             data;
         const { near, far } = shadowCamera || {};

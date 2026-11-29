@@ -1,4 +1,5 @@
 import Light from "./light";
+import type { LightOptions, LightHelpersOptions } from "./light";
 import { AmbientLight as THREEAmbientLight } from "three";
 import { ENTITY_TYPES } from "../entities/constants";
 import { generateRandomName } from "../lib/uuid";
@@ -7,8 +8,16 @@ const DEFAULT_POSITION = { x: 0, y: 0, z: 0 };
 const DEFAULT_INTENSITY = 0.5;
 const WHITE = 0xffffff;
 
+export type AmbientLightOptions = LightOptions;
+
+export interface SetAmbientLightOptions {
+    light?: THREEAmbientLight;
+    color?: any;
+    intensity?: number;
+}
+
 export default class AmbientLight extends Light {
-    constructor(options = {}) {
+    constructor(options: AmbientLightOptions = {}) {
         const {
             color = WHITE,
             intensity = DEFAULT_INTENSITY,
@@ -23,7 +32,11 @@ export default class AmbientLight extends Light {
         this.setName(name);
     }
 
-    setLight({ light, color = WHITE, intensity = DEFAULT_INTENSITY }) {
+    setLight({
+        light,
+        color = WHITE,
+        intensity = DEFAULT_INTENSITY,
+    }: SetAmbientLightOptions): void {
         if (light) {
             this.setBody({ body: light });
         } else {
@@ -35,26 +48,29 @@ export default class AmbientLight extends Light {
         }
     }
 
-    postLightCreation() {
+    postLightCreation(): void {
         const { position = DEFAULT_POSITION } = this.options;
 
         this.setPosition(position);
         this.addToScene();
     }
 
-    addHelpers({ holderName = "ambientlightholder", holderSize = 0.05 } = {}) {
+    addHelpers({
+        holderName = "ambientlightholder",
+        holderSize = 0.05,
+    }: LightHelpersOptions = {}): void {
         this.addHolder(holderName, holderSize);
         this.isUsingHelper = true;
     }
 
-    update(dt) {
+    update(dt: number): void {
         super.update(dt);
         if (this.usingHelper()) {
             this.setPosition(this.holder.getPosition(), { updateHolder: false });
         }
     }
 
-    static create(data = {}) {
+    static create(data: AmbientLightOptions = {}): AmbientLight {
         const { color, intensity, name, position } = data;
         return new AmbientLight({ color, intensity, name, position });
     }

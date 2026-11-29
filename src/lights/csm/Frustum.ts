@@ -1,9 +1,21 @@
 import { Vector3, Matrix4 } from "three";
 
+export interface FrustumVertices {
+    near: Vector3[];
+    far: Vector3[];
+}
+
+export interface FrustumOptions {
+    projectionMatrix?: Matrix4;
+    maxFar?: number;
+}
+
 const inverseProjectionMatrix = new Matrix4();
 
 export default class Frustum {
-    constructor(data) {
+    declare vertices: FrustumVertices;
+
+    constructor(data?: FrustumOptions) {
         data = data || {};
 
         this.vertices = {
@@ -16,7 +28,7 @@ export default class Frustum {
         }
     }
 
-    setFromProjectionMatrix(projectionMatrix, maxFar) {
+    setFromProjectionMatrix(projectionMatrix: Matrix4, maxFar: number): FrustumVertices {
         const isOrthographic = projectionMatrix.elements[2 * 4 + 3] === 0;
 
         inverseProjectionMatrix.copy(projectionMatrix).invert();
@@ -52,7 +64,7 @@ export default class Frustum {
         return this.vertices;
     }
 
-    split(breaks, target) {
+    split(breaks: number[], target: Frustum[]): void {
         while (breaks.length > target.length) {
             target.push(new Frustum());
         }
@@ -76,7 +88,8 @@ export default class Frustum {
                 }
             }
 
-            if (i === breaks - 1) {
+            // TODO(ts): `breaks` is an array, so `breaks - 1` is NaN and this branch never runs
+            if (i === (breaks as any) - 1) {
                 for (let j = 0; j < 4; j++) {
                     cascade.vertices.far[j].copy(this.vertices.far[j]);
                 }
@@ -92,7 +105,8 @@ export default class Frustum {
         }
     }
 
-    toSpace(cameraMatrix, target) {
+    toSpace(cameraMatrix: Matrix4, target: Frustum): void {
+        // eslint-disable-next-line no-var -- kept as-is in the TS conversion
         for (var i = 0; i < 4; i++) {
             target.vertices.near[i].copy(this.vertices.near[i]).applyMatrix4(cameraMatrix);
 
