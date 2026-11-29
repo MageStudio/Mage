@@ -335,8 +335,8 @@ export class Physics extends EventDispatcher {
     // Collect every physics-enabled descendant of `root` (its rigidly-attached
     // children), descending through non-physics elements too. These become child
     // shapes of the root's compound body.
-    collectPhysicsSubtree(root) {
-        const collected = [];
+    collectPhysicsSubtree(root: PhysicsElement): PhysicsElement[] {
+        const collected: PhysicsElement[] = [];
         const walk = element => {
             (element.children || []).forEach(child => {
                 if (child.isPhysicsEnabled && child.isPhysicsEnabled()) {
@@ -356,7 +356,12 @@ export class Physics extends EventDispatcher {
      * per stored hull — that is what gives a concave model a collider with real
      * gaps rather than a single shape filling them in.
      */
-    buildCompoundShapes(element, rootWorldPos, invRootQuat, siblingBodies) {
+    buildCompoundShapes(
+        element: PhysicsElement,
+        rootWorldPos: Vector3,
+        invRootQuat: Quaternion,
+        siblingBodies: any[],
+    ): PhysicsShape[] {
         const hulls = element.getCollisionHulls && element.getCollisionHulls();
 
         if (hulls) {
@@ -376,7 +381,12 @@ export class Physics extends EventDispatcher {
      * element's world scale is baked into the points, since a compound leaf has
      * no scale of its own.
      */
-    buildStoredHullShapes(element, hulls, rootWorldPos, invRootQuat) {
+    buildStoredHullShapes(
+        element: PhysicsElement,
+        hulls: any[],
+        rootWorldPos: Vector3,
+        invRootQuat: Quaternion,
+    ): PhysicsShape[] {
         const body = element.getBody();
         body.updateWorldMatrix(true, true);
 
@@ -439,7 +449,12 @@ export class Physics extends EventDispatcher {
     // collider type, size, and parent-relative position/rotation. `siblingBodies`
     // are the bodies of the OTHER colliders in the compound (each becomes its own
     // shape), so this element's geometry is measured without swallowing them.
-    buildCompoundShape(element, rootWorldPos, invRootQuat, siblingBodies) {
+    buildCompoundShape(
+        element: PhysicsElement,
+        rootWorldPos: Vector3,
+        invRootQuat: Quaternion,
+        siblingBodies: any[],
+    ): PhysicsShape {
         const options = element.getPhysicsOptions() || {};
         const colliderType = options.colliderType || COLLIDER_TYPES.BOX;
 
@@ -505,7 +520,11 @@ export class Physics extends EventDispatcher {
     //    element (e.g. an upright wall) reports its real extents instead of an
     //    inflated axis-aligned bound that localQuaternion would then rotate again.
     // Falls back to the body origin / a unit box when there is no own geometry.
-    measureCollider(body, worldQuat, excluded) {
+    measureCollider(
+        body: any,
+        worldQuat: Quaternion,
+        excluded: Set<any>,
+    ): { worldCenter: Vector3; size: { width: number; height: number; length: number } } {
         body.updateWorldMatrix(true, true);
         const unrotate = new Matrix4().makeRotationFromQuaternion(worldQuat.clone().invert());
         const worldBox = new Box3(); // for the center (axis-aligned, world)
@@ -552,7 +571,7 @@ export class Physics extends EventDispatcher {
     // physics-enabled descendants it takes the normal single-body path; otherwise
     // root + welded children become one btCompoundShape body so rotating the root
     // (e.g. a kinematic platform) carries every child collider with it.
-    realizeSubtree(root) {
+    realizeSubtree(root: PhysicsElement): void {
         if (!Config.physics().enabled) return;
         if (this.hasElement(root)) return;
 
@@ -654,7 +673,7 @@ export class Physics extends EventDispatcher {
     // Walk from `element` up its parent chain (inclusive) and return the topmost
     // physics-enabled ancestor — the root whose compound body owns element's
     // collider — or null if element is under no physics umbrella.
-    topmostPhysicsRoot(element) {
+    topmostPhysicsRoot(element: PhysicsElement): PhysicsElement | null {
         let root = null;
         let current = element;
         while (current) {
@@ -667,8 +686,8 @@ export class Physics extends EventDispatcher {
     // Physics roots (topmost-physics nodes) located within `element`'s subtree
     // (inclusive) — used when a moved subtree ends up under no physics parent and
     // each such node must become its own body again.
-    collectRootsInSubtree(element) {
-        const roots = [];
+    collectRootsInSubtree(element: PhysicsElement): PhysicsElement[] {
+        const roots: PhysicsElement[] = [];
         const visit = el => {
             if (
                 el.isPhysicsEnabled &&
@@ -686,8 +705,8 @@ export class Physics extends EventDispatcher {
     // Already-realized bodies whose element sits inside `element`'s subtree
     // (inclusive) — independent roots that travel with a moved subtree and whose
     // bodies are therefore stale after the move.
-    realizedRootsInSubtree(element) {
-        const found = [];
+    realizedRootsInSubtree(element: PhysicsElement): PhysicsElement[] {
+        const found: PhysicsElement[] = [];
         const visit = el => {
             if (el.uuid && this.elements.includes(el.uuid())) found.push(el);
             (el.children || []).forEach(visit);
@@ -698,7 +717,7 @@ export class Physics extends EventDispatcher {
 
     // Tear down a realized body by uuid (its compound or single body) without
     // needing the element instance — used when reconciling reparents.
-    disposeByUuid(uuid) {
+    disposeByUuid(uuid: string): void {
         if (!this.worker || !this.elements.includes(uuid)) return;
         this.elements.splice(this.elements.indexOf(uuid), 1);
         this.worker.postMessage({ event: PHYSICS_EVENTS.ELEMENT.DISPOSE, uuid });
@@ -715,7 +734,7 @@ export class Physics extends EventDispatcher {
     // callers to fail loudly on — this is a broadcast hook from the transform
     // setters, so those simply fall through. Note a dynamic (mass > 0) body
     // loses its velocities on rebuild, as with rebuildAfterReparent.
-    refreshOwningBody(element) {
+    refreshOwningBody(element: PhysicsElement): void {
         if (!Config.physics().enabled || !this.worker) return;
 
         const root = this.topmostPhysicsRoot(element);
@@ -743,7 +762,7 @@ export class Physics extends EventDispatcher {
     // descendant, which travels with it. Scale changes still go through
     // refreshOwningBody: leaf sizes are baked. A rebuild already pending for the
     // root picks the change up itself.
-    updateCompoundMember(element) {
+    updateCompoundMember(element: PhysicsElement): void {
         if (!Config.physics().enabled || !this.worker) return;
 
         const root = this.topmostPhysicsRoot(element);
@@ -799,7 +818,7 @@ export class Physics extends EventDispatcher {
     // root is rebuilt through the same world-space path as import — so a
     // runtime-enabled collider aligns with its geometry regardless of scale,
     // rotation, offset, or nesting, exactly like an imported one.
-    realizeElement(element) {
+    realizeElement(element: PhysicsElement): void {
         if (!Config.physics().enabled || !this.worker) return;
 
         const root = this.topmostPhysicsRoot(element) || element;
@@ -818,13 +837,13 @@ export class Physics extends EventDispatcher {
     // sides of the move and rebuild the affected roots from the current hierarchy.
     // No-op until physics is realized (e.g. during import), so import-time
     // parenting is unaffected.
-    rebuildAfterReparent(element, oldParent) {
+    rebuildAfterReparent(element: PhysicsElement, oldParent: PhysicsElement): void {
         if (!Config.physics().enabled || !this.worker) return;
         // Nothing realized yet (e.g. mid-import, before realizePhysics runs) —
         // the final hierarchy will be realized in one pass, so stay out of it.
         if (this.elements.length === 0) return;
 
-        const disposeUuids = new Set();
+        const disposeUuids = new Set<string>();
         const realizeRoots = new Map();
         const wantRealize = el => {
             if (el && el.isPhysicsEnabled && el.isPhysicsEnabled()) {
