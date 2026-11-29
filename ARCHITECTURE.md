@@ -8,12 +8,12 @@ creates the matching level, waits for physics to be ready, populates the THREE s
 data) and runs a per-frame render loop. Rigid-body physics lives in a web
 worker running Ammo.js; the main thread and worker talk only through messages.
 
-Everything public is re-exported from a single entry, `src/index.js`, and bundled by rollup into
+Everything public is re-exported from a single entry, `src/index.ts`, and bundled by rollup into
 a single ES module.
 
 ## Code map
 
-- `src/index.js`: package entry. Re-exports entities, lights, audio, fx, controls, physics,
+- `src/index.ts`: package entry. Re-exports entities, lights, audio, fx, controls, physics,
   UI helpers and a few third-party namespaces (`THREE`, `rxjs`, `xstate`, inferno).
 - `src/core/Scene.ts`: THREE scene, renderer and element list. `src/core/Level.ts`: base class
   for levels and the frame loop. Also in `src/core/`: `config.ts`, `Instancing.ts` (opt-in
@@ -53,8 +53,9 @@ a single ES module.
   to the gitignored `dist/mage.js`.
 - `scripts/verify-compound-colliders.js` and `scripts/verify-hull-colliders.js`: collider checks.
 - `__mocks__/`, `jest.config.js`, `babel.config.js`, `eslint.config.js`: tooling. `tsconfig.json`
-  (typecheck, `npm run typecheck`) and `tsconfig.build.json` (declaration output to `dist/types`,
-  not wired into the build yet) configure TypeScript; `src/types/` holds ambient declarations.
+  (typecheck, `npm run typecheck`) and `tsconfig.build.json` (declaration output to the gitignored `dist/types`,
+  run by `npm run build` after rollup; `scripts/copy-declarations.js` copies hand-written sibling
+  `.d.ts` files into it) configure TypeScript; `src/types/` holds ambient declarations.
   `scripts/list-exports.js` prints the exported names of `dist/mage.js`, compared against
   `scripts/exports.baseline.txt`.
 - `dist/ammo.js`: vendored Ammo.js, loaded by the physics worker.
@@ -103,7 +104,7 @@ a single ES module.
   `src/physics/worker/index.ts`.
 - Worker code is imported with the `worker:` prefix (`worker:./worker`), resolved by rollup's
   web-worker loader. Jest maps it to `__mocks__/workerStub.js`.
-- `src/index.js` is the public surface. Removing or renaming an export is a breaking change.
+- `src/index.ts` is the public surface. Removing or renaming an export is a breaking change.
 - `Scene.add` avoids duplicate entries per element and per body uuid; keep that when changing
   how elements are registered.
 - `Universe` keys elements by body uuid; `Scene.add` and `Scene.remove` keep it in sync.
@@ -114,7 +115,7 @@ a single ES module.
 
 ## Cross-repo context
 
-The Mage Studio editor consumes this package. It uses the exports of `src/index.js`, including
+The Mage Studio editor consumes this package. It uses the exports of `src/index.ts`, including
 helpers such as `ConvexGeometry` and the line classes for drawing collider shapes, and it
 imports and exports level data through `Importer` and `Exporter`. Changes to the exported API or
 to the level data format therefore affect the editor and games built with the engine. The

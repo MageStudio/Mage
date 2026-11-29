@@ -14,7 +14,7 @@ Package manager is npm.
 - Test: `npm test` (jest, Node test environment)
 - Lint: `npm run lint` (`eslint src`); `npm run lint:fix` applies fixes
 - Typecheck: `npm run typecheck` (`tsc --noEmit`, config in `tsconfig.json`)
-- Build: `npm run build` (rollup, writes `dist/mage.js`)
+- Build: `npm run build` (rollup writes `dist/mage.js`, then `tsc -p tsconfig.build.json` emits `dist/types`)
 - Collider checks: `npm run verify:physics`
 
 CI (`.github/workflows/test.yml`) runs on Node 20: `npm ci`, `npm run lint`, `npm test`. It does
@@ -25,8 +25,8 @@ not run the build. `.nvmrc` says 14.19.3, which disagrees with CI; use Node 20 t
 - Never run `npm version` or `npm publish`. The `postversion` script pushes tags and publishes
   the package.
 - Run `npm run verify:physics` when you change collider code (`scripts/verify-*-colliders.js`).
-- Do not commit `dist/mage.js`, `dist/mage.node.js`, `coverage/` or `node_modules/`; they are
-  gitignored.
+- Do not commit `dist/mage.js`, `dist/mage.node.js`, `dist/types/`, `coverage/` or `node_modules/`;
+  they are gitignored. `npm run build` emits `dist/types` (declarations, `"types"` in `package.json`).
 - `dist/ammo.js` is a tracked, vendored file. Leave it alone.
 - Add or update tests for behaviour you change, and run `npm test` and `npm run lint` before
   you open a pull request.
@@ -42,7 +42,7 @@ not run the build. `.nvmrc` says 14.19.3, which disagrees with CI; use Node 20 t
   4-space indentation and double quotes.
 - Singletons are exported as default instances (for example `Scene`, `Physics`, `GameRunner`,
   `Router`, `Config`); classes use `export class` alongside.
-- Public API is whatever `src/index.js` exports. Add new public symbols there.
+- Public API is whatever `src/index.ts` exports. Add new public symbols there.
 - Modules in `src/`: audio, controls, core, entities, fx, images, lib, lights, loaders,
   materials, models, physics (with `worker/`), router, runner, scripts, state, ui,
   video, plus `env.js`.

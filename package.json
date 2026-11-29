@@ -3,6 +3,7 @@
     "version": "4.1.2",
     "description": "A WebGL Javascript Game Engine, built on top of THREE.js and many other libraries.",
     "main": "dist/mage.js",
+    "types": "dist/types/index.d.ts",
     "files": [
         "dist"
     ],
@@ -17,8 +18,8 @@
         "start": "http-server ./ -p 8085",
         "postversion:push": "git push --no-verify && git push --tags --no-verify",
         "postversion": "npm run postversion:push && npm publish",
-        "prebuild": "rimraf dist/mage.js",
-        "build": "rollup --config config/index.js",
+        "prebuild": "rimraf dist/mage.js dist/types",
+        "build": "rollup --config config/index.js && tsc -p tsconfig.build.json && node scripts/copy-declarations.js",
         "build:live": "rollup --config config/index.js --watch",
         "test": "jest",
         "test:watch": "jest --watch",

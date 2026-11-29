@@ -1,3 +1,4 @@
+import type { Color } from "three";
 import Light from "./light";
 import type { LightOptions, LightHelpersOptions } from "./light";
 import { AmbientLight as THREEAmbientLight } from "three";
@@ -12,7 +13,7 @@ export type AmbientLightOptions = LightOptions;
 
 export interface SetAmbientLightOptions {
     light?: THREEAmbientLight;
-    color?: any;
+    color?: Color | string | number;
     intensity?: number;
 }
 

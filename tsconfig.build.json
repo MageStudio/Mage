@@ -7,5 +7,10 @@
         "outDir": "dist/types",
         "rootDir": "src"
     },
-    "exclude": ["src/**/__tests__/**", "src/**/*.test.js"]
+    "exclude": [
+        "src/**/__tests__/**",
+        "src/**/*.test.js",
+        "src/lib/fflate.js",
+        "src/loaders/GLTFLoader.js"
+    ]
 }
