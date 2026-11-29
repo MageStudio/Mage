@@ -9,6 +9,24 @@ import {
 } from "three";
 
 export default class TransformControlsPlane extends Mesh {
+    declare unitX: Vector3;
+    declare unitY: Vector3;
+    declare unitZ: Vector3;
+    declare tempVector: Vector3;
+    declare dirVector: Vector3;
+    declare alignVector: Vector3;
+    declare tempMatrix: Matrix4;
+    declare identityQuaternion: Quaternion;
+    declare isTransformControlsPlane: boolean;
+    // Set from outside by the transform gizmo (see Transform.js).
+    declare space: string;
+    declare mode: string;
+    declare axis: string | null;
+    declare eye: Vector3;
+    declare worldPosition: Vector3;
+    declare worldQuaternion: Quaternion;
+    declare cameraQuaternion: Quaternion;
+
     constructor() {
         super(
             new PlaneBufferGeometry(100000, 100000, 2, 2),
@@ -37,7 +55,7 @@ export default class TransformControlsPlane extends Mesh {
     }
 
     updateMatrixWorld() {
-        var space = this.space;
+        let space = this.space;
 
         this.position.copy(this.worldPosition);
 
