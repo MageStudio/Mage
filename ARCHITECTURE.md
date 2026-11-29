@@ -52,7 +52,11 @@ a single ES module.
 - `config/index.js` and `config/rollup.main.js`: rollup configuration; the build output goes
   to the gitignored `dist/mage.js`.
 - `scripts/verify-compound-colliders.js` and `scripts/verify-hull-colliders.js`: collider checks.
-- `__mocks__/`, `jest.config.js`, `babel.config.js`, `eslint.config.js`: tooling.
+- `__mocks__/`, `jest.config.js`, `babel.config.js`, `eslint.config.js`: tooling. `tsconfig.json`
+  (typecheck, `npm run typecheck`) and `tsconfig.build.json` (declaration output to `dist/types`,
+  not wired into the build yet) configure TypeScript; `src/types/` holds ambient declarations.
+  `scripts/list-exports.js` prints the exported names of `dist/mage.js`, compared against
+  `scripts/exports.baseline.txt`.
 - `dist/ammo.js`: vendored Ammo.js, loaded by the physics worker.
 - `examples/`: runnable demos.
 

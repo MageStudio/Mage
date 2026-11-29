@@ -13,6 +13,7 @@ Package manager is npm.
 - Setup: `npm ci`
 - Test: `npm test` (jest, Node test environment)
 - Lint: `npm run lint` (`eslint src`); `npm run lint:fix` applies fixes
+- Typecheck: `npm run typecheck` (`tsc --noEmit`, config in `tsconfig.json`)
 - Build: `npm run build` (rollup, writes `dist/mage.js`)
 - Collider checks: `npm run verify:physics`
 

@@ -29,6 +29,7 @@ const ammoFactory = require(path.resolve(__dirname, "../dist/ammo.js"));
 
 // Register babel only for our src (never for dist/ammo.js or node_modules).
 require("@babel/register")({
+    extensions: [".js", ".ts"],
     ignore: [/node_modules/, /dist[\\/]ammo\.js$/],
 });
 

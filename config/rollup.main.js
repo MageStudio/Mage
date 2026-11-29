@@ -29,8 +29,9 @@ export default {
         replace({
             'process.env.NODE_ENV': JSON.stringify('production')
         }),
-        resolve(),
+        resolve({ extensions: ['.js', '.ts'] }),
         babel({
+            extensions: ['.js', '.ts'],
             exclude: ['node_modules/**']
         }),
         commonjs(), 

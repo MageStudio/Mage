@@ -1,6 +1,7 @@
 const eslint = require("@eslint/js");
 const prettier = require("eslint-plugin-prettier/recommended");
 const globals = require("globals");
+const tseslint = require("typescript-eslint");
 
 module.exports = [
     {
@@ -43,6 +44,19 @@ module.exports = [
             "prettier/prettier": ["error", { endOfLine: "auto" }],
         },
     },
+    ...tseslint.configs.recommended.map(config => ({ ...config, files: ["**/*.ts"] })),
+    {
+        files: ["**/*.ts"],
+        rules: {
+            "@typescript-eslint/no-explicit-any": "off",
+            "@typescript-eslint/no-unused-vars": [
+                "warn",
+                { argsIgnorePattern: "^_", varsIgnorePattern: "^_" },
+            ],
+            // superseded by the TypeScript-aware rule above
+            "no-unused-vars": "off",
+        },
+    },
     {
         files: ["**/__tests__/**/*.js", "**/*.test.js"],
         languageOptions: {
@@ -53,7 +67,7 @@ module.exports = [
         },
     },
     {
-        files: ["src/physics/worker/**/*.js"],
+        files: ["src/physics/worker/**/*.{js,ts}"],
         languageOptions: {
             globals: {
                 Ammo: "readonly",
@@ -63,7 +77,7 @@ module.exports = [
         },
     },
     {
-        files: ["src/lib/features.js"],
+        files: ["src/lib/features.{js,ts}"],
         languageOptions: {
             globals: {
                 ActiveXObject: "readonly",
