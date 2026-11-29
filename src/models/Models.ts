@@ -17,6 +17,45 @@ import { NOOP } from "../lib/functions";
 import RequirementsTracer, { REQUIREMENTS_EVENTS } from "../loaders/RequirementsTracer";
 import ColladaLoader from "../loaders/ColladaLoader";
 
+export interface ModelLoaderOptions {
+    level?: string;
+    [key: string]: any;
+}
+
+export interface ModelDependencies {
+    [key: string]: string;
+}
+
+export interface ModelConfig {
+    path: string;
+    dependencies?: ModelDependencies;
+}
+
+export type ModelEntry = string | ModelConfig;
+
+export interface ModelData {
+    scene: any;
+    animations?: any[];
+    extension?: string;
+    collisionVariants?: any;
+    rawSceneData?: any;
+    buildVisualScene?: any;
+}
+
+export interface CollisionVariants {
+    [variant: string]: any[];
+}
+
+interface ModelLoader {
+    setOptions: (options?: ModelLoaderOptions) => void;
+    load: (path: string, onLoad: (model: any) => void, onProgress?: any, onError?: any) => void;
+}
+
+interface ModelLoaderBuild {
+    tracer: RequirementsTracer;
+    loader: ModelLoader;
+}
+
 const EXTENSIONS = {
     JSON: "json",
     GLB: "glb",
@@ -28,8 +67,8 @@ const EXTENSIONS = {
 
 const FULL_STOP = ".";
 
-const DEFAULTbuildObjectLoader = () => {
-    const loader = new ObjectLoader();
+const DEFAULTbuildObjectLoader = (): ModelLoaderBuild => {
+    const loader = new ObjectLoader() as ObjectLoader & ModelLoader;
     // Add setOptions for compatibility with the loader interface
     loader.setOptions = () => {};
     return {
@@ -38,14 +77,15 @@ const DEFAULTbuildObjectLoader = () => {
     };
 };
 
-const buildColladaLoader = () => {
+const buildColladaLoader = (): ModelLoaderBuild => {
     const tracer = new RequirementsTracer();
-    const loader = new ColladaLoader();
+    const loader = new ColladaLoader() as ColladaLoader & ModelLoader;
     loader.setOptions = () => {};
     return { tracer, loader };
 };
 
-const loaders = {
+// TODO(ts): the JS GLTF/FBX loader builders infer loaders without `load`/`setOptions`, so `loader` is `any` here
+const loaders: { [extension: string]: () => { tracer: RequirementsTracer; loader: any } } = {
     [EXTENSIONS.JSON]: DEFAULTbuildObjectLoader,
     [EXTENSIONS.GLB]: buildGLTFLoader,
     [EXTENSIONS.GLTF]: buildGLTFLoader,
@@ -57,7 +97,7 @@ const loaders = {
 /**
  * Checks if a path is an absolute URL (with protocol).
  */
-const isAbsoluteURL = path => {
+const isAbsoluteURL = (path: string): boolean => {
     try {
         new URL(path);
         return true;
@@ -70,7 +110,7 @@ const isAbsoluteURL = path => {
  * Parses a URL and returns the URL object, or false if not a valid URL.
  * Used by extractExtension to get the pathname.
  */
-const isURL = path => {
+const isURL = (path: string): URL | false => {
     try {
         return new URL(path);
     } catch {
@@ -83,7 +123,7 @@ const isURL = path => {
  * The engine is agnostic about asset locations - it just needs to know
  * if the path is absolute (use as-is) or relative (prepend base URL).
  */
-const isAlreadyResolved = path => {
+const isAlreadyResolved = (path: string) => {
     return path && isAbsoluteURL(path);
 };
 
@@ -95,7 +135,7 @@ const isAlreadyResolved = path => {
  * @param {string} path - The asset path (relative or absolute)
  * @returns {string} - The resolved full URL
  */
-const resolveAssetPath = path => {
+const resolveAssetPath = (path: string): string => {
     // If already a full URL or already contains the API path, return as-is
     if (isAlreadyResolved(path)) {
         return path;
@@ -126,14 +166,17 @@ const resolveAssetPath = path => {
     // Fallback: return the path as-is (for backwards compatibility)
     return path;
 };
-const extractExtension = path => {
+const extractExtension = (path: string): string => {
     const url = isURL(path);
-    const _extract = s => s.split(FULL_STOP).slice(-1).pop();
+    const _extract = (s: string) => s.split(FULL_STOP).slice(-1).pop();
 
     return url ? _extract(url.pathname) : _extract(path);
 };
 
-const getLoaderFromExtension = (extension, options) => {
+const getLoaderFromExtension = (
+    extension: string,
+    options?: ModelLoaderOptions,
+): ModelLoaderBuild => {
     const loaderBuilder = loaders[extension] || DEFAULTbuildObjectLoader;
     const { loader, tracer } = loaderBuilder();
 
@@ -142,7 +185,7 @@ const getLoaderFromExtension = (extension, options) => {
     return { tracer, loader };
 };
 
-const glbParser = gltf => {
+const glbParser = (gltf: any): ModelData | null => {
     // GLTF/GLB loader returns { scene, animations, ... }
     if (!gltf || !gltf.scene) {
         console.error("[Mage] GLB parser received invalid GLTF object:", {
@@ -167,7 +210,7 @@ const glbParser = gltf => {
         scene,
     };
 };
-const gltfParser = gltf => {
+const gltfParser = (gltf: any): ModelData | null => {
     // GLTF loader returns { scene, animations, ... }
     if (!gltf || !gltf.scene) {
         console.error("[Mage] GLTF parser received invalid GLTF object:", {
@@ -185,7 +228,7 @@ const gltfParser = gltf => {
 
     return { scene: gltf.scene, animations: gltf.animations };
 };
-const defaultParser = scene => {
+const defaultParser = (scene: any): ModelData | null => {
     // Validate the scene is a proper THREE.js object
     if (!scene || typeof scene.traverse !== "function") {
         console.error("[Mage] Default parser received invalid scene object:", {
@@ -197,7 +240,7 @@ const defaultParser = scene => {
     }
     return { scene };
 };
-const colladaParser = collada => {
+const colladaParser = (collada: any): ModelData | null => {
     // Collada loader returns { animations, scene, ... }
     if (!collada || !collada.scene) {
         console.error("[Mage] Collada parser received invalid object:", {
@@ -221,7 +264,7 @@ const colladaParser = collada => {
         buildVisualScene,
     };
 };
-const fbxParser = scene => {
+const fbxParser = (scene: any): ModelData | null => {
     // Validate the FBX loader returned a proper THREE.js object
     if (!scene || typeof scene.traverse !== "function") {
         console.error("[Mage] FBX parser received invalid scene object:", {
@@ -242,7 +285,7 @@ const fbxParser = scene => {
     return { scene, animations: scene.animations };
 };
 
-const getModelParserFromExtension = extension =>
+const getModelParserFromExtension = (extension: string): ((model: any) => ModelData | null) =>
     ({
         [EXTENSIONS.JSON]: defaultParser,
         [EXTENSIONS.GLB]: glbParser,
@@ -251,9 +294,13 @@ const getModelParserFromExtension = extension =>
         [EXTENSIONS.FBX]: fbxParser,
     })[extension] || defaultParser;
 
-const hasAnimations = (animations = []) => animations.length > 0;
+const hasAnimations = (animations: any[] = []) => animations.length > 0;
 
 class Models extends EventDispatcher {
+    declare map: { [name: string]: ModelData };
+    declare models: { [name: string]: ModelEntry };
+    declare currentLevel: string;
+
     constructor() {
         super();
         this.map = {};
@@ -261,25 +308,25 @@ class Models extends EventDispatcher {
         this.currentLevel = ROOT;
     }
 
-    onMissingRequirements = (modelname, cb = NOOP) => {
+    onMissingRequirements = (modelname: string, cb: (event?: any) => void = NOOP): void => {
         this.addEventListener(`${REQUIREMENTS_EVENTS.MISSING}:${modelname}`, cb);
     };
 
-    setCurrentLevel = level => {
+    setCurrentLevel = (level: string): void => {
         this.currentLevel = level;
     };
 
-    getModel = (name, options = {}) => {
+    getModel = (name: string, options: object = {}): Element | false => {
         console.warn(DEPRECATIONS.MODELS_GETMODEL);
         return this.create(name, options);
     };
 
-    get = (name, options = {}) => {
+    get = (name: string, options: object = {}): Element | false => {
         console.warn(DEPRECATIONS.MODELS_GET);
         return this.create(name, options);
     };
 
-    create = (name, options = {}) => {
+    create = (name: string, options: object = {}): Element | false => {
         const builtAssetId = buildAssetId(name, this.currentLevel);
         const modelData = this.map[name] || this.map[builtAssetId];
 
@@ -406,7 +453,7 @@ class Models extends EventDispatcher {
         return element;
     };
 
-    storeModel = (name, model, extension) => {
+    storeModel = (name: string, model: ModelData, extension: string): void => {
         model.extension = extension;
         this.map[name] = model;
     };
@@ -426,7 +473,9 @@ class Models extends EventDispatcher {
      * @param {object} options - loader options, which carry the dependencies
      * @returns {Promise<object>} { [variant]: hull[] }, empty when there are none
      */
-    loadCollisionVariants = async (options = {}) => {
+    loadCollisionVariants = async (
+        options: ModelLoaderOptions = {},
+    ): Promise<CollisionVariants> => {
         const entries = Object.keys(options).filter(key =>
             key.startsWith(`${COLLISION_DEPENDENCY_PREFIX}:`),
         );
@@ -435,7 +484,7 @@ class Models extends EventDispatcher {
 
         console.log(`[Mage] Loading ${entries.length} collision variant(s):`, entries.join(", "));
 
-        const variants = {};
+        const variants: CollisionVariants = {};
 
         await Promise.all(
             entries.map(async key => {
@@ -477,7 +526,7 @@ class Models extends EventDispatcher {
         return variants;
     };
 
-    loadModels = (models, level) => {
+    loadModels = (models: { [name: string]: ModelEntry }, level?: string): Promise<any> => {
         this.models = models;
 
         const keys = Object.keys(models);
@@ -496,7 +545,7 @@ class Models extends EventDispatcher {
         });
     };
 
-    loadAssetByName = (name, options) => {
+    loadAssetByName = (name: string, options?: ModelLoaderOptions): Promise<any> => {
         if (!this.models[name]) {
             return Promise.resolve();
         }
@@ -516,7 +565,11 @@ class Models extends EventDispatcher {
         return Promise.resolve();
     };
 
-    loadAssetByPath = (path, name, options = {}) => {
+    loadAssetByPath = (
+        path: string,
+        name: string,
+        options: ModelLoaderOptions = {},
+    ): Promise<ModelData | null | undefined> => {
         const { level } = options;
         const id = buildAssetId(name, level);
         // Resolve the path using MAGE_ASSETS_BASE_URL if available
@@ -525,17 +578,17 @@ class Models extends EventDispatcher {
         const { loader, tracer } = getLoaderFromExtension(extension, options);
         const parser = getModelParserFromExtension(extension);
 
-        tracer.addEventListener(REQUIREMENTS_EVENTS.MISSING, ({ requirements }) => {
+        tracer.addEventListener(REQUIREMENTS_EVENTS.MISSING, ({ requirements }: any) => {
             this.dispatchEvent({
                 type: `${REQUIREMENTS_EVENTS.MISSING}:${name}`,
                 requirements: requirements,
             });
         });
 
-        return new Promise(resolve => {
+        return new Promise<ModelData | null>(resolve => {
             loader.load(
                 resolvedPath,
-                async model => {
+                async (model: any) => {
                     const parsedModel = parser(model);
 
                     if (parsedModel) {
@@ -548,7 +601,7 @@ class Models extends EventDispatcher {
                     resolve(parsedModel);
                 },
                 NOOP,
-                error => {
+                (error: any) => {
                     // Log error but resolve anyway to allow other assets to continue loading
                     console.warn(
                         `[Mage] Failed to load model "${name}" from ${resolvedPath}:`,

@@ -1,5 +1,5 @@
 import { Curve, Vector3, Vector4 } from "three";
-import * as NURBSUtils from "../curves/NURBSUtils.js";
+import * as NURBSUtils from "../curves/NURBSUtils";
 
 /**
  * NURBS curve object
@@ -10,13 +10,26 @@ import * as NURBSUtils from "../curves/NURBSUtils.js";
  *
  **/
 
-class NURBSCurve extends Curve {
+export interface NURBSControlPoint {
+    x: number;
+    y: number;
+    z?: number;
+    w?: number;
+}
+
+class NURBSCurve extends Curve<Vector3> {
+    declare degree: number;
+    declare knots: number[];
+    declare controlPoints: Vector4[];
+    declare startKnot: number;
+    declare endKnot: number;
+
     constructor(
-        degree,
-        knots /* array of reals */,
-        controlPoints /* array of Vector(2|3|4) */,
-        startKnot /* index in knots */,
-        endKnot /* index in knots */,
+        degree: number,
+        knots: number[] /* array of reals */,
+        controlPoints: NURBSControlPoint[] /* array of Vector(2|3|4) */,
+        startKnot?: number /* index in knots */,
+        endKnot?: number /* index in knots */,
     ) {
         super();
 
@@ -34,7 +47,7 @@ class NURBSCurve extends Curve {
         }
     }
 
-    getPoint(t, optionalTarget = new Vector3()) {
+    getPoint(t: number, optionalTarget = new Vector3()) {
         const point = optionalTarget;
 
         const u =
@@ -52,7 +65,7 @@ class NURBSCurve extends Curve {
         return point.set(hpoint.x, hpoint.y, hpoint.z);
     }
 
-    getTangent(t, optionalTarget = new Vector3()) {
+    getTangent(t: number, optionalTarget = new Vector3()) {
         const tangent = optionalTarget;
 
         const u = this.knots[0] + t * (this.knots[this.knots.length - 1] - this.knots[0]);

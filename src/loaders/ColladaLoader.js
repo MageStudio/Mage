@@ -41,7 +41,7 @@ import {
 	Vector3,
 	VectorKeyframeTrack
 } from 'three';
-import TGALoader from "./TGALoader.js";
+import TGALoader from "./TGALoader";
 
 export default class ColladaLoader extends Loader {
 

@@ -1,3 +1,4 @@
+/* eslint-disable no-var, prefer-const -- vendored three.js loader, kept as written */
 /**
  * @author Daosheng Mu / https://github.com/DaoshengMu/
  * @author mrdoob / http://mrdoob.com/
@@ -5,6 +6,7 @@
  */
 
 import { FileLoader, Loader, Texture } from "three";
+import type { LoadingManager } from "three";
 
 const TGA_TYPE_NO_DATA = 0;
 const TGA_TYPE_INDEXED = 1;
@@ -22,11 +24,11 @@ const TGA_ORIGIN_UL = 0x02;
 const TGA_ORIGIN_UR = 0x03;
 
 export default class TGALoader extends Loader {
-    constructor(manager) {
+    constructor(manager?: LoadingManager) {
         super(manager);
     }
 
-    load(url, onLoad, onProgress, onError) {
+    load(url: string, onLoad?: any, onProgress?: any, onError?: any) {
         const texture = new Texture();
         const loader = new FileLoader(this.manager);
 
@@ -97,7 +99,7 @@ export default class TGALoader extends Loader {
         }
     }
 
-    static tgaParse(use_rle, use_pal, header, offset, data) {
+    static tgaParse(use_rle: any, use_pal: any, header: any, offset: any, data: any) {
         let pixel_data, pixel_size, pixel_total, palettes;
 
         pixel_size = header.pixel_size >> 3;
@@ -332,7 +334,15 @@ export default class TGALoader extends Loader {
         return imageData;
     }
 
-    static getTgaRGBA(header, data, width, height, image, palette, use_grey) {
+    static getTgaRGBA(
+        header: any,
+        data: any,
+        width: any,
+        height: any,
+        image: any,
+        palette: any,
+        use_grey: any,
+    ) {
         let x_start, y_start, x_step, y_step, x_end, y_end;
 
         switch ((header.flags & TGA_ORIGIN_MASK) >> TGA_ORIGIN_SHIFT) {
@@ -473,7 +483,7 @@ export default class TGALoader extends Loader {
         return data;
     }
 
-    parse(buffer) {
+    parse(buffer: any) {
         // reference from vthibault, https://github.com/vthibault/roBrowser/blob/master/src/Loaders/Targa.js
         // TGA constants
 
@@ -556,6 +566,8 @@ export default class TGALoader extends Loader {
         var imageData = context.createImageData(header.width, header.height);
 
         var result = TGALoader.tgaParse(use_rle, use_pal, header, offset, content);
+        // TODO(ts): getTgaRGBA takes a leading `header` argument that this call omits (arguments are shifted by one)
+        // @ts-expect-error getTgaRGBA argument mismatch, see TODO(ts) above
         TGALoader.getTgaRGBA(
             imageData.data,
             header.width,
@@ -567,6 +579,6 @@ export default class TGALoader extends Loader {
 
         context.putImageData(imageData, 0, 0);
 
-        return useOffscreen ? canvas.transferToImageBitmap() : canvas;
+        return useOffscreen ? (canvas as OffscreenCanvas).transferToImageBitmap() : canvas;
     }
 }

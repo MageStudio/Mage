@@ -12,12 +12,14 @@ export const MODELS_REQUIREMENTS = {
 };
 
 export default class RequirementsTracer extends EventDispatcher {
+    declare requirements: string[];
+
     constructor() {
         super();
         this.requirements = [];
     }
 
-    trace(requirement) {
+    trace(requirement: string) {
         this.requirements.push(requirement);
         this.dispatchEvent({ type: REQUIREMENTS_EVENTS.MISSING, requirements: this.requirements });
     }
