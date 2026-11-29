@@ -2,7 +2,7 @@
  * @author alteredq / http://alteredqualia.com/
  */
 import { Color } from "three";
-import Pass from "./Pass.js";
+import Pass from "./Pass";
 
 export default class RenderPass extends Pass {
     constructor(scene, camera, overrideMaterial, clearColor, clearAlpha) {

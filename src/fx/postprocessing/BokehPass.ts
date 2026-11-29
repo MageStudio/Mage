@@ -14,7 +14,7 @@ import {
 } from "three";
 import Pass, { FullScreenQuad } from "./passes/Pass";
 
-import BokehShader from "./shaders/BokehShader.js";
+import BokehShader from "./shaders/BokehShader";
 
 export default class BokehPass extends Pass {
     constructor(scene, camera, params) {

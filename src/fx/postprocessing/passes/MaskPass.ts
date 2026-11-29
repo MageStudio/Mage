@@ -2,7 +2,7 @@
  * @author alteredq / http://alteredqualia.com/
  */
 
-import Pass from "./Pass.js";
+import Pass from "./Pass";
 
 export default class MaskPass extends Pass {
     constructor(scene, camera) {

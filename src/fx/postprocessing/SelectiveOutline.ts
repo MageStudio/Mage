@@ -14,8 +14,8 @@ import {
     WebGLRenderTarget,
 } from "three";
 
-import Pass, { FullScreenQuad } from "./passes/Pass.js";
-import CopyShader from "./shaders/CopyShader.js";
+import Pass, { FullScreenQuad } from "./passes/Pass";
+import CopyShader from "./shaders/CopyShader";
 import Scene from "../../core/Scene";
 import config from "../../core/config";
 import PALETTES from "../../lib/palettes";

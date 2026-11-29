@@ -1,5 +1,5 @@
 import { DataTexture, FloatType, MathUtils, RGBFormat, ShaderMaterial, UniformsUtils } from "three";
-import Pass, { FullScreenQuad } from "./passes/Pass.js";
+import Pass, { FullScreenQuad } from "./passes/Pass";
 import DigitalGlitch from "./shaders/DigitalGlitchShader";
 
 export default class GlitchEffect extends Pass {
