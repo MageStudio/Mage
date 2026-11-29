@@ -1,5 +1,7 @@
 import { ENTITY_TYPES } from "../entities/constants";
 import Entity from "../entities/Entity";
+import type { EntityOptions, EntityJSON, Vector3Like } from "../entities/Entity";
+import type { Color } from "three";
 
 import Lights from "./Lights";
 import Scene from "../core/Scene";
@@ -10,8 +12,37 @@ import { tweenTo } from "../lib/easing";
 import HelperSprite from "../entities/base/HelperSprite";
 import { serializeColor } from "../lib/meshUtils";
 
+// Options accepted by the base Light constructor.
+export interface LightOptions extends EntityOptions {
+    color?: any;
+    intensity?: number;
+    name?: string;
+    position?: Partial<Vector3Like>;
+}
+
+// Options for addHelpers; the target fields apply only to lights with a target.
+export interface LightHelpersOptions {
+    holderName?: string;
+    holderSize?: number;
+    targetHolderName?: string;
+    targetHolderSize?: number;
+}
+
+export interface SetPositionOptions {
+    updateHolder?: boolean;
+}
+
 export default class Light extends Entity {
-    constructor({ color, intensity, name }) {
+    declare color: any;
+    declare intensity: number;
+    declare isLightOn: boolean;
+    declare isUsingHelper: boolean | undefined;
+    declare holder: HelperSprite | undefined;
+    declare target: any;
+    declare targetHolder: HelperSprite;
+    declare castShadow: boolean;
+
+    constructor({ color, intensity, name }: LightOptions) {
         super({ name });
         this.color = color;
         this.intensity = intensity;
@@ -32,7 +63,7 @@ export default class Light extends Entity {
         Lights.add(this);
     }
 
-    addToScene() {
+    addToScene(): void {
         if (this.hasBody()) {
             Scene.add(this.body, this);
             // When a new light is added to the scene, all materials need
@@ -42,7 +73,7 @@ export default class Light extends Entity {
         }
     }
 
-    addHolder = (name = "lightholder", size = 0.05) => {
+    addHolder = (name = "lightholder", size = 0.05): boolean => {
         const holderSprite = new HelperSprite(size, size, name, { name });
 
         if (holderSprite) {
@@ -64,7 +95,7 @@ export default class Light extends Entity {
         }
     };
 
-    addTargetHolder = (name = "targetholder", size = 0.05) => {
+    addTargetHolder = (name = "targetholder", size = 0.05): void => {
         const targetSprite = new HelperSprite(size, size, name, { name });
 
         if (targetSprite) {
@@ -72,7 +103,10 @@ export default class Light extends Entity {
             targetSprite.setDepthTest(false);
             targetSprite.setDepthWrite(false);
             targetSprite.setSerializable(false);
-            targetSprite.setPosition(this.getTarget().getPosition());
+            targetSprite.setPosition(
+                // TODO(ts): getTarget is only defined by subclasses (Sun, Spot)
+                (this as any).getTarget().getPosition(),
+            );
             targetSprite.addTags([TAGS.LIGHTS.HELPER, TAGS.LIGHTS.TARGET, name]);
 
             targetSprite.setHelperTarget(this);
@@ -83,19 +117,20 @@ export default class Light extends Entity {
         }
     };
 
-    usingHelper() {
+    usingHelper(): boolean {
         return !!this.isUsingHelper;
     }
 
-    hasHolder() {
+    hasHolder(): boolean {
         return !!this.holder;
     }
 
-    hasTarget() {
+    hasTarget(): boolean {
         return false;
     }
 
-    getPosition() {
+    // TODO(ts): returns a plain {x, y, z} while Entity.getPosition returns a Vector3
+    getPosition(): any {
         return {
             x: this.body.position.x,
             y: this.body.position.y,
@@ -103,7 +138,10 @@ export default class Light extends Entity {
         };
     }
 
-    setPosition(where, { updateHolder = true } = {}) {
+    setPosition(
+        where: Partial<Vector3Like>,
+        { updateHolder = true }: SetPositionOptions = {},
+    ): void {
         const position = {
             ...this.getPosition(),
             ...where,
@@ -120,28 +158,28 @@ export default class Light extends Entity {
         }
     }
 
-    isAlreadyOn() {
+    isAlreadyOn(): boolean {
         return this.hasBody() && this.body.intensity === this.intensity;
     }
 
-    isAlreadyOff() {
+    isAlreadyOff(): boolean {
         return this.hasBody() && this.body.intensity <= 0;
     }
 
-    setIntensity(value) {
+    setIntensity(value: number): void {
         if (this.hasBody()) {
             this.body.intensity = value;
             this.intensity = value;
         }
     }
 
-    getIntensity() {
+    getIntensity(): number | undefined {
         if (this.hasBody()) {
             return this.body.intensity;
         }
     }
 
-    setColor(color) {
+    setColor(color: any): void {
         if (color && typeof color === "object" && "r" in color && "g" in color && "b" in color) {
             this.body.color.setRGB(color.r, color.g, color.b);
         } else {
@@ -149,11 +187,11 @@ export default class Light extends Entity {
         }
     }
 
-    getColor() {
+    getColor(): Color | any {
         return this.body.color;
     }
 
-    setCastShadow(castShadow) {
+    setCastShadow(castShadow: boolean): void {
         this.castShadow = castShadow;
 
         this.getBody().castShadow = castShadow;
@@ -163,17 +201,17 @@ export default class Light extends Entity {
         Scene.updateChildren();
     }
 
-    getCastShadow() {
+    getCastShadow(): boolean {
         return this.castShadow;
     }
 
-    dim(value = this.getIntensity(), time = 250) {
+    dim(value: number = this.getIntensity(), time = 250): Promise<any> {
         const intensity = this.getIntensity();
-        const onUpdate = value => !this.isDisposed() && this.setIntensity(value);
+        const onUpdate = (value: number) => !this.isDisposed() && this.setIntensity(value);
         return tweenTo(intensity, value, { time, onUpdate });
     }
 
-    on(time = 500) {
+    on(time = 500): void {
         if (this.hasBody()) {
             this.dim(this.intensity, time).then(() => (this.isLightOn = true));
         } else {
@@ -181,7 +219,7 @@ export default class Light extends Entity {
         }
     }
 
-    off(time = 500) {
+    off(time = 500): void {
         if (this.hasBody()) {
             this.dim(0, time).then(() => (this.isLightOn = false));
         } else {
@@ -189,7 +227,7 @@ export default class Light extends Entity {
         }
     }
 
-    toJSON(parseJSON = false) {
+    toJSON(parseJSON = false): EntityJSON | undefined {
         if (this.isSerializable()) {
             return {
                 ...super.toJSON(parseJSON),

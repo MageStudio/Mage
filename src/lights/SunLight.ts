@@ -1,4 +1,5 @@
 import Light from "./light";
+import type { LightOptions, LightHelpersOptions } from "./light";
 import Config from "../core/config";
 import Element from "../entities/Element";
 import {
@@ -22,8 +23,38 @@ const DEFAULT_MAP_SIZE = 512;
 const DEFAULT_BIAS = -0.0001;
 const WHITE = 0xffffff;
 
+export interface SunLightOptions extends LightOptions {
+    near?: number;
+    far?: number;
+    mapSize?: number;
+    bias?: number;
+    fov?: number;
+}
+
+export interface SetSunLightOptions {
+    light?: THREEDirectionalLight;
+    color?: any;
+    intensity?: number;
+}
+
+// Serialized sun light, as read back by SunLight.create.
+export interface SunLightData extends LightOptions {
+    bias?: number;
+    mapSize?: number;
+    shadowCamera?: { near?: number; far?: number; fov?: number };
+}
+
 export default class SunLight extends Light {
-    constructor(options = {}) {
+    declare body: THREEDirectionalLight & { shadow: { camera: any } } & Record<string, any>;
+    declare helper: any;
+    declare shadowHelper: any;
+    declare near: number;
+    declare far: number;
+    declare mapSize: number;
+    declare bias: number;
+    declare fov: number;
+
+    constructor(options: SunLightOptions = {}) {
         const {
             color = WHITE,
             intensity = DEFAULT_INTENSITY,
@@ -40,7 +71,7 @@ export default class SunLight extends Light {
         this.setName(name);
     }
 
-    setLight({ light, color = WHITE, intensity = DEFAULT_INTENSITY }) {
+    setLight({ light, color = WHITE, intensity = DEFAULT_INTENSITY }: SetSunLightOptions): void {
         if (light) {
             this.setBody({ body: light });
         } else {
@@ -52,7 +83,7 @@ export default class SunLight extends Light {
         }
     }
 
-    postLightCreation() {
+    postLightCreation(): void {
         const { position = DEFAULT_POSITION } = this.options;
         const emptyTarget = new Element({ body: new Object3D() });
 
@@ -65,7 +96,7 @@ export default class SunLight extends Light {
         this.addToScene();
     }
 
-    setLightShadows() {
+    setLightShadows(): void {
         const {
             near = DEFAULT_NEAR,
             far = DEFAULT_FAR,
@@ -83,7 +114,7 @@ export default class SunLight extends Light {
         }
     }
 
-    setShadowCameraNearFar = (near = DEFAULT_NEAR, far = DEFAULT_FAR) => {
+    setShadowCameraNearFar = (near = DEFAULT_NEAR, far = DEFAULT_FAR): void => {
         this.near = near;
         this.far = far;
 
@@ -99,55 +130,55 @@ export default class SunLight extends Light {
         this.getBody().shadow.camera.updateProjectionMatrix();
     };
 
-    getShadowCameraNearFar() {
+    getShadowCameraNearFar(): { near: number; far: number } {
         return {
             near: this.near,
             far: this.far,
         };
     }
 
-    setShadowCameraFov(fov = DEFAULT_FOV) {
+    setShadowCameraFov(fov = DEFAULT_FOV): void {
         this.fov = fov;
         this.getBody().shadow.camera.fov = fov;
         this.getBody().shadow.camera.updateProjectionMatrix();
     }
 
-    getShadowCameraFov() {
+    getShadowCameraFov(): number {
         return this.fov;
     }
 
-    setMapSize(mapSize = DEFAULT_MAP_SIZE) {
+    setMapSize(mapSize = DEFAULT_MAP_SIZE): void {
         this.mapSize = mapSize;
 
         this.getBody().shadow.mapSize.height = mapSize;
         this.getBody().shadow.mapSize.width = mapSize;
     }
 
-    getMapSize() {
+    getMapSize(): number {
         return this.mapSize;
     }
 
-    setBias = (bias = DEFAULT_BIAS) => {
+    setBias = (bias = DEFAULT_BIAS): void => {
         this.bias = bias;
 
         this.getBody().shadow.bias = bias;
     };
 
-    getBias() {
+    getBias(): number {
         return this.bias;
     }
 
-    hasTarget() {
+    hasTarget(): boolean {
         return true;
     }
 
-    setTarget(target) {
+    setTarget(target: Element): void {
         this.target = target;
         this.getBody().target = target.getBody();
         Scene.add(this.getBody().target, null, false);
     }
 
-    getTarget() {
+    getTarget(): any {
         return this.target;
     }
 
@@ -156,16 +187,16 @@ export default class SunLight extends Light {
         holderSize = 0.05,
         targetHolderName = "targetholder",
         targetHolderSize = 0.05,
-    } = {}) {
+    }: LightHelpersOptions = {}): void {
         this.helper = new DirectionalLightHelper(this.getBody(), 5);
         this.shadowHelper = new CameraHelper(this.getBody().shadow.camera);
 
         // Set to layer 1 ONLY so mirrors don't render light helpers
         // Disable depth test so helpers always render on top of sky/water
-        const setMaterialDepth = material => {
+        const setMaterialDepth = (material: any) => {
             if (!material) return;
             const mats = Array.isArray(material) ? material : [material];
-            mats.forEach(mat => {
+            mats.forEach((mat: any) => {
                 mat.depthTest = false;
                 mat.depthWrite = false;
                 mat.transparent = true;
@@ -173,11 +204,11 @@ export default class SunLight extends Light {
             });
         };
 
-        [this.helper, this.shadowHelper].forEach(helper => {
+        [this.helper, this.shadowHelper].forEach((helper: any) => {
             helper.layers.set(1);
             helper.renderOrder = 999;
             setMaterialDepth(helper.material);
-            helper.traverse(child => {
+            helper.traverse((child: any) => {
                 child.layers.set(1);
                 child.renderOrder = 999;
                 setMaterialDepth(child.material);
@@ -193,7 +224,7 @@ export default class SunLight extends Light {
         this.isUsingHelper = true;
     }
 
-    update(dt) {
+    update(dt: number): void {
         super.update(dt);
         if (this.usingHelper()) {
             this.helper.update();
@@ -218,7 +249,7 @@ export default class SunLight extends Light {
         };
     }
 
-    static create(data = {}) {
+    static create(data: SunLightData = {}): SunLight {
         const { color, intensity, name, position, bias, mapSize, shadowCamera } = data;
         const { near, far, fov } = shadowCamera || {};
         return new SunLight({ color, intensity, name, position, near, far, mapSize, bias, fov });

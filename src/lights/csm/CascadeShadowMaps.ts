@@ -1,14 +1,15 @@
 import { Vector2, Vector3, DirectionalLight, MathUtils, ShaderChunk, Matrix4, Box3 } from "three";
+import type { Material, Object3D } from "three";
 import Scene from "../../core/Scene";
-import Frustum from "./Frustum.js";
-import Shader from "./Shader.js";
+import Frustum from "./Frustum";
+import Shader from "./Shader";
 
 const _cameraToLightMatrix = new Matrix4();
 const _lightSpaceFrustum = new Frustum();
 const _center = new Vector3();
 const _bbox = new Box3();
-const _uniformArray = [];
-const _logArray = [];
+const _uniformArray: number[] = [];
+const _logArray: number[] = [];
 
 const DEFAULT_MAX_FAR = 5000;
 const DEFAULT_MODE = "practical";
@@ -20,7 +21,52 @@ const DEFAULT_NEAR = 1;
 const DEFAULT_FAR = 1000;
 const DEFAULT_MARGIN = 200;
 
+export type CascadeMode = "uniform" | "logarithmic" | "practical" | "custom";
+
+export type CustomSplitsCallback = (
+    cascades: number,
+    near: number,
+    far: number,
+    target: number[],
+) => void;
+
+export interface CascadeShadowMapsOptions {
+    camera?: any;
+    parent?: Object3D;
+    cascades?: number;
+    maxFar?: number;
+    mode?: CascadeMode;
+    shadowMapSize?: number;
+    shadowBias?: number;
+    lightDirection?: Vector3;
+    lightIntensity?: number;
+    lightNear?: number;
+    lightFar?: number;
+    lightMargin?: number;
+    customSplitsCallback?: CustomSplitsCallback;
+}
+
 export class CascadeShadowMaps {
+    declare camera: any;
+    declare parent: Object3D;
+    declare cascades: number;
+    declare maxFar: number;
+    declare mode: CascadeMode;
+    declare shadowMapSize: number;
+    declare shadowBias: number;
+    declare lightDirection: Vector3;
+    declare lightIntensity: number;
+    declare lightNear: number;
+    declare lightFar: number;
+    declare lightMargin: number;
+    declare customSplitsCallback: CustomSplitsCallback | undefined;
+    declare fade: boolean;
+    declare mainFrustum: Frustum;
+    declare frustums: Frustum[];
+    declare breaks: number[];
+    declare lights: DirectionalLight[];
+    declare shaders: Map<Material, any>;
+
     constructor({
         camera = Scene.getCameraBody(),
         parent = Scene.getScene(),
@@ -35,7 +81,7 @@ export class CascadeShadowMaps {
         lightFar = DEFAULT_FAR,
         lightMargin = DEFAULT_MARGIN,
         customSplitsCallback,
-    }) {
+    }: CascadeShadowMapsOptions = {}) {
         this.camera = camera;
         this.parent = parent;
         this.cascades = cascades;
@@ -62,7 +108,7 @@ export class CascadeShadowMaps {
         this.injectInclude();
     }
 
-    createLights() {
+    createLights(): void {
         for (let i = 0; i < this.cascades; i++) {
             const light = new DirectionalLight(0xffffff, this.lightIntensity);
             light.castShadow = true;
@@ -79,14 +125,14 @@ export class CascadeShadowMaps {
         }
     }
 
-    initCascades() {
+    initCascades(): void {
         const camera = this.camera;
         camera.updateProjectionMatrix();
         this.mainFrustum.setFromProjectionMatrix(camera.projectionMatrix, this.maxFar);
         this.mainFrustum.split(this.breaks, this.frustums);
     }
 
-    updateShadowBounds() {
+    updateShadowBounds(): void {
         const frustums = this.frustums;
         for (let i = 0; i < frustums.length; i++) {
             const light = this.lights[i];
@@ -125,7 +171,7 @@ export class CascadeShadowMaps {
         }
     }
 
-    getBreaks() {
+    getBreaks(): void {
         const camera = this.camera;
         const far = Math.min(camera.far, this.maxFar);
         this.breaks.length = 0;
@@ -147,7 +193,7 @@ export class CascadeShadowMaps {
                 break;
         }
 
-        function uniformSplit(amount, near, far, target) {
+        function uniformSplit(amount: number, near: number, far: number, target: number[]) {
             for (let i = 1; i < amount; i++) {
                 target.push((near + ((far - near) * i) / amount) / far);
             }
@@ -155,7 +201,7 @@ export class CascadeShadowMaps {
             target.push(1);
         }
 
-        function logarithmicSplit(amount, near, far, target) {
+        function logarithmicSplit(amount: number, near: number, far: number, target: number[]) {
             for (let i = 1; i < amount; i++) {
                 target.push((near * (far / near) ** (i / amount)) / far);
             }
@@ -163,7 +209,13 @@ export class CascadeShadowMaps {
             target.push(1);
         }
 
-        function practicalSplit(amount, near, far, lambda, target) {
+        function practicalSplit(
+            amount: number,
+            near: number,
+            far: number,
+            lambda: number,
+            target: number[],
+        ) {
             _uniformArray.length = 0;
             _logArray.length = 0;
             logarithmicSplit(amount, near, far, _logArray);
@@ -177,7 +229,7 @@ export class CascadeShadowMaps {
         }
     }
 
-    update() {
+    update(): void {
         const camera = this.camera;
         const frustums = this.frustums;
         for (let i = 0; i < frustums.length; i++) {
@@ -215,12 +267,12 @@ export class CascadeShadowMaps {
         }
     }
 
-    injectInclude() {
+    injectInclude(): void {
         ShaderChunk.lights_fragment_begin = Shader.lights_fragment_begin;
         ShaderChunk.lights_pars_begin = Shader.lights_pars_begin;
     }
 
-    setupMaterial(material) {
+    setupMaterial(material: Material & Record<string, any>): void {
         material.defines = material.defines || {};
         material.defines.USE_CSM = 1;
         material.defines.CSM_CASCADES = this.cascades;
@@ -229,11 +281,12 @@ export class CascadeShadowMaps {
             material.defines.CSM_FADE = "";
         }
 
-        const breaksVec2 = [];
+        const breaksVec2: Vector2[] = [];
+        // eslint-disable-next-line @typescript-eslint/no-this-alias -- kept as-is in the TS conversion
         const scope = this;
         const shaders = this.shaders;
 
-        material.onBeforeCompile = function (shader) {
+        material.onBeforeCompile = function (shader: any) {
             const far = Math.min(scope.camera.far, scope.maxFar);
             scope.getExtendedBreaks(breaksVec2);
 
@@ -247,7 +300,7 @@ export class CascadeShadowMaps {
         shaders.set(material, null);
     }
 
-    updateUniforms() {
+    updateUniforms(): void {
         const far = Math.min(this.camera.far, this.maxFar);
         const shaders = this.shaders;
 
@@ -269,7 +322,7 @@ export class CascadeShadowMaps {
         }, this);
     }
 
-    getExtendedBreaks(target) {
+    getExtendedBreaks(target: Vector2[]): void {
         while (target.length < this.breaks.length) {
             target.push(new Vector2());
         }
@@ -284,20 +337,20 @@ export class CascadeShadowMaps {
         }
     }
 
-    updateFrustums() {
+    updateFrustums(): void {
         this.getBreaks();
         this.initCascades();
         this.updateShadowBounds();
         this.updateUniforms();
     }
 
-    remove() {
+    remove(): void {
         for (let i = 0; i < this.lights.length; i++) {
             this.parent.remove(this.lights[i]);
         }
     }
 
-    dispose() {
+    dispose(): void {
         const shaders = this.shaders;
         shaders.forEach(function (shader, material) {
             delete material.onBeforeCompile;
