@@ -18,8 +18,8 @@ Package manager is npm.
 - Collider checks: `npm run verify:physics`
 
 CI (`.github/workflows/test.yml`) runs on the Node version in `.nvmrc`: `npm ci`, `npm run lint`,
-`npm test`. It does not run the build. Node 24 or newer is required (`devEngines` in
-`package.json`).
+`npm test`, `npm run build`. The build fails on unresolved imports. Node 24 or newer is required
+(`devEngines` in `package.json`).
 
 ## Rules
 
