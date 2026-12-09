@@ -14,19 +14,22 @@ Package manager is npm.
 - Test: `npm test` (jest, Node test environment)
 - Lint: `npm run lint` (`eslint src`); `npm run lint:fix` applies fixes
 - Typecheck: `npm run typecheck` (`tsc --noEmit`, config in `tsconfig.json`)
-- Build: `npm run build` (rollup writes `dist/mage.js`, then `tsc -p tsconfig.build.json` emits `dist/types`)
+- Build: `npm run build` (rollup writes `dist/mage.js`, then `tsc -p tsconfig.build.json` emits `dist/types`, which is merged into `dist/mage.d.ts`)
 - Collider checks: `npm run verify:physics`
 
-CI (`.github/workflows/test.yml`) runs on Node 20: `npm ci`, `npm run lint`, `npm test`. It does
-not run the build. `.nvmrc` says 14.19.3, which disagrees with CI; use Node 20 to match CI.
+CI (`.github/workflows/test.yml`) runs on the Node version in `.nvmrc`: `npm ci`, `npm run lint`,
+`npm test`. It does not run the build. Node 24 or newer is required (`devEngines` in
+`package.json`).
 
 ## Rules
 
 - Never run `npm version` or `npm publish`. The `postversion` script pushes tags and publishes
   the package.
 - Run `npm run verify:physics` when you change collider code (`scripts/verify-*-colliders.js`).
-- Do not commit `dist/mage.js`, `dist/mage.node.js`, `dist/types/`, `coverage/` or `node_modules/`;
-  they are gitignored. `npm run build` emits `dist/types` (declarations, `"types"` in `package.json`).
+- Do not commit `dist/mage.js`, `dist/mage.node.js`, `dist/mage.d.ts`, `dist/types/`, `coverage/`
+  or `node_modules/`; they are gitignored. `npm run build` emits `dist/mage.d.ts` (`"types"` in
+  `package.json`).
+- The published package holds only the files listed in `"files"` in `package.json`.
 - `dist/ammo.js` is a tracked, vendored file. Leave it alone.
 - Add or update tests for behaviour you change, and run `npm test` and `npm run lint` before
   you open a pull request.

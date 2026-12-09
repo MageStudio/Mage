@@ -20,7 +20,7 @@ import {
 
 import { ENTITY_TYPES, ENTITY_EVENTS } from "./entities/constants";
 
-import Proton from "three.proton";
+import ProtonLibrary from "three.proton";
 
 import Audio, { AUDIO_RAMPS } from "./audio/Audio";
 import AmbientSound from "./audio/ambientSound";
@@ -128,6 +128,9 @@ const constants = {
     ...material_constants,
     ...controls_contants,
 };
+
+// three.proton ships no types. Without an explicit one, the merged declarations drop this export.
+const Proton: any = ProtonLibrary;
 
 export {
     author,

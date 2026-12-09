@@ -3,10 +3,19 @@
     "version": "4.2.0",
     "description": "A WebGL Javascript Game Engine, built on top of THREE.js and many other libraries.",
     "main": "dist/mage.js",
-    "types": "dist/types/index.d.ts",
+    "types": "dist/mage.d.ts",
     "files": [
-        "dist"
+        "dist/ammo.js",
+        "dist/mage.d.ts",
+        "dist/mage.js"
     ],
+    "devEngines": {
+        "runtime": {
+            "name": "node",
+            "version": ">=24",
+            "onFail": "error"
+        }
+    },
     "author": {
         "name": "Marco Stagni",
         "email": "marco@mage.studio"
@@ -18,8 +27,8 @@
         "start": "http-server ./ -p 8085",
         "postversion:push": "git push --no-verify && git push --tags --no-verify",
         "postversion": "npm run postversion:push && npm publish",
-        "prebuild": "rimraf dist/mage.js dist/types",
-        "build": "rollup --config config/index.js && tsc -p tsconfig.build.json && node scripts/copy-declarations.js",
+        "prebuild": "rimraf dist/mage.js dist/mage.d.ts dist/types",
+        "build": "rollup --config config/index.js && tsc -p tsconfig.build.json && node scripts/copy-declarations.js && dts-bundle-generator --project tsconfig.bundle.json --export-referenced-types false -o dist/mage.d.ts dist/types/index.d.ts",
         "build:live": "rollup --config config/index.js --watch",
         "test": "jest",
         "test:watch": "jest --watch",
@@ -56,7 +65,7 @@
         "hotkeys-js": "^3.13.7",
         "html-to-image": "^1.9.0",
         "html2canvas": "^1.4.1",
-        "inferno": "7.3.2",
+        "inferno": "7.3.3",
         "inferno-create-element": "7.3.3",
         "rxjs": "6.5.3",
         "three": "0.126.0",
@@ -85,6 +94,7 @@
         "babel-plugin-inferno": "6.3.0",
         "babel-plugin-syntax-jsx": "^6.18.0",
         "concurrently": "^5.3.0",
+        "dts-bundle-generator": "9.5.1",
         "eslint": "^9.39.3",
         "eslint-config-prettier": "^10.1.8",
         "eslint-plugin-prettier": "^5.5.5",

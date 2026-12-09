@@ -77,8 +77,7 @@ export default class Camera extends Entity {
             holderSprite.setPosition(this.getPosition());
             holderSprite.addTags([TAGS.HELPER, TAGS.CAMERA_HELPER, name]);
 
-            // cast: Camera.getPosition does not match Entity.getPosition, see its TODO(ts)
-            holderSprite.setHelperTarget(this as unknown as Entity);
+            holderSprite.setHelperTarget(this);
 
             this.holder = holderSprite;
 
@@ -126,15 +125,6 @@ export default class Camera extends Entity {
         this.addHolder(holderName, holderSize);
 
         this.isUsingHelper = true;
-    }
-
-    // @ts-expect-error TODO(ts): returns a plain {x, y, z}, not the Vector3 that Entity.getPosition returns
-    getPosition(): { x: number; y: number; z: number } {
-        return {
-            x: this.body.position.x,
-            y: this.body.position.y,
-            z: this.body.position.z,
-        };
     }
 
     getDirection(): { x: number; y: number; z: number } {
