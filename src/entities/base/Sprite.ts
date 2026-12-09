@@ -6,7 +6,7 @@ import { ENTITY_TYPES } from "../constants";
 import { cap } from "../../lib/math";
 import { TEXTURES } from "../../lib/constants";
 import type { ElementOptions } from "../Element";
-import type { EntityJSON } from "../Entity";
+import type { EntityJSON, Vector3Like } from "../Entity";
 
 const validateAnisotropy = (anisotropy: number): number => {
     const max = Scene.getRenderer().capabilities.getMaxAnisotropy();
@@ -66,13 +66,13 @@ export default class Sprite extends Element {
         this.setEntitySubtype(ENTITY_TYPES.SPRITE.SUBTYPES.DEFAULT);
     }
 
-    // @ts-expect-error TODO(ts): returns the material rotation (a number), not the Euler that Entity.getRotation returns
-    getRotation(): number {
+    // A sprite's rotation is the material rotation (a number), while Entity returns an Euler.
+    // `any` keeps Sprite assignable to Element in the published declarations.
+    getRotation(): any {
         return this.getBody().material.rotation;
     }
 
-    // @ts-expect-error TODO(ts): takes a number, while Entity.setRotation takes an {x, y, z} rotation
-    setRotation(rotation: number = this.getRotation()): void {
+    setRotation(rotation: number | Vector3Like = this.getRotation()): void {
         const numericRotation = Number(rotation) || 0;
         this.setData("rotation", numericRotation);
         this.getBody().material.rotation = numericRotation;

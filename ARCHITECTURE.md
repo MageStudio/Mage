@@ -55,7 +55,8 @@ a single ES module.
 - `__mocks__/`, `jest.config.js`, `babel.config.js`, `eslint.config.js`: tooling. `tsconfig.json`
   (typecheck, `npm run typecheck`) and `tsconfig.build.json` (declaration output to the gitignored `dist/types`,
   run by `npm run build` after rollup; `scripts/copy-declarations.js` copies hand-written sibling
-  `.d.ts` files into it) configure TypeScript; `src/types/` holds ambient declarations.
+  `.d.ts` files into it, and `dts-bundle-generator` with `tsconfig.bundle.json` merges it into the
+  published `dist/mage.d.ts`) configure TypeScript; `src/types/` holds ambient declarations.
   `scripts/list-exports.js` prints the exported names of `dist/mage.js`, compared against
   `scripts/exports.baseline.txt`.
 - `dist/ammo.js`: vendored Ammo.js, loaded by the physics worker.
