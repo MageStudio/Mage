@@ -125,7 +125,7 @@ const config = {
 
     physics: {
         enabled: true,
-        path: "dist/ammo.js",
+        path: "../../dist/ammo.js",
         gravity: { x: 0, y: -9.8, z: 0 },
     },
 

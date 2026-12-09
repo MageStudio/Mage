@@ -25,6 +25,13 @@ export default {
     },
     cache: true,
     perf: true,
+    // An unresolved import would be published as is, and consumers' bundlers can't load it.
+    onwarn(warning, warn) {
+        if (warning.code === 'UNRESOLVED_IMPORT') {
+            throw new Error(warning.message);
+        }
+        warn(warning);
+    },
     plugins: [
         replace({
             'process.env.NODE_ENV': JSON.stringify('production')
@@ -37,7 +44,8 @@ export default {
         commonjs(), 
         webWorkerLoader({
             pattern: /worker:(.+)/,
-            targetPlatform: 'browser'
+            targetPlatform: 'browser',
+            extensions: ['.js', '.ts']
         }),
         // terser(),
         json()

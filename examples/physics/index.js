@@ -83,7 +83,7 @@ const config = {
 
     physics: {
         enabled: true,
-        path: 'dist/ammo.js'
+        path: '../../dist/ammo.js'
     },
 
     tween: {

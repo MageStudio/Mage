@@ -1,7 +1,7 @@
 import { EventDispatcher, Vector3, Quaternion, Box3, Matrix4 } from "three";
 import Universe from "../core/universe";
 import Config from "../core/config";
-import PhysicsWorker from "worker:./worker";
+import PhysicsWorker from "worker:./worker/index";
 
 import { PHYSICS_EVENTS } from "./messages";
 import * as physicsUtils from "./utils";
