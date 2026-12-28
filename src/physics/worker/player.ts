@@ -15,10 +15,11 @@ export const addPlayer = data => {
         originOffset = { x: 0, y: 0, z: 0 },
     } = data;
 
-    // btCapsuleShape expects (radius, cylinderHeight) — use half-width as
-    // radius so the capsule wraps the bounding box correctly.
-    const radius = width * 0.5;
-    const capsule = new Ammo.btCapsuleShape(radius, height);
+    // btCapsuleShape expects (radius, cylinderHeight) and adds a cap of `radius`
+    // at each end, so the cylinder is the height left after both caps. The radius
+    // stops at half the height so a wide player's capsule is never taller than it.
+    const radius = Math.min(width, height) * 0.5;
+    const capsule = new Ammo.btCapsuleShape(radius, height - 2 * radius);
 
     // Always create the player body upright (identity quaternion).
     // The visual rotation is driven by the control, not by physics.
