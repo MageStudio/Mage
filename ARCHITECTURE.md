@@ -51,7 +51,7 @@ a single ES module.
 - `src/env.ts`: reads engine settings such as `MAGE_ASSETS_BASE_URL` from the host page.
 - `config/index.js` and `config/rollup.main.js`: rollup configuration; the build output goes
   to the gitignored `dist/mage.js`.
-- `scripts/verify-compound-colliders.js` and `scripts/verify-hull-colliders.js`: collider checks.
+- `scripts/verify-compound-colliders.js`, `scripts/verify-hull-colliders.js` and `scripts/verify-player-collider.js`: collider checks.
 - `__mocks__/`, `jest.config.js`, `babel.config.js`, `eslint.config.js`: tooling. `tsconfig.json`
   (typecheck, `npm run typecheck`) and `tsconfig.build.json` (declaration output to the gitignored `dist/types`,
   run by `npm run build` after rollup; `scripts/copy-declarations.js` copies hand-written sibling
