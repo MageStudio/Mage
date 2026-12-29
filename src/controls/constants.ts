@@ -6,4 +6,4 @@ export const CONTROLS = {
     TPS: "CONTROLS:TPS",
 };
 
-export const AVAILABLE_CONTROLS = Object.keys(CONTROLS);
+export const AVAILABLE_CONTROLS = Object.values(CONTROLS);
