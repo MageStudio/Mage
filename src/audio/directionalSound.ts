@@ -3,6 +3,7 @@ import { ENTITY_TYPES } from "../entities/constants";
 import { generateRandomName } from "../lib/uuid";
 import Audio from "./Audio";
 import Sound from "./sound";
+import { mergeSoundData } from "./sound";
 import type { SoundOptions } from "./sound";
 
 export interface PannerOptions {
@@ -32,6 +33,7 @@ export default class DirectionalSound extends Sound {
 
     setupAudio(): void {
         super.setupAudio();
+        if (!this.isSetupCompleted()) return;
         this.createPannerNode(this.options as PannerOptions);
     }
 
@@ -61,6 +63,10 @@ export default class DirectionalSound extends Sound {
         this.pannerNode.coneOuterGain = coneOuterGain;
     }
 
+    getVoiceInput(): AudioNode {
+        return this.pannerNode;
+    }
+
     connect(): void {
         if (this.connected) {
             this.disconnect();
@@ -68,7 +74,6 @@ export default class DirectionalSound extends Sound {
 
         this.volumeNode.connect(Audio.getMasterVolumeNode());
         this.pannerNode.connect(this.volumeNode);
-        this.audioNode.connect(this.pannerNode);
         this.connected = true;
 
         this.tryAutoplay();
@@ -78,7 +83,6 @@ export default class DirectionalSound extends Sound {
         if (this.connected) {
             this.volumeNode.disconnect();
             this.pannerNode.disconnect();
-            this.audioNode.disconnect();
             this.connected = false;
         }
     }
@@ -124,24 +128,7 @@ export default class DirectionalSound extends Sound {
     }
 
     static create(data: DirectionalSoundData = {}): DirectionalSound {
-        const {
-            source,
-            loop,
-            loopStart,
-            loopEnd,
-            autoplay,
-            reconnectOnReset,
-            name,
-            options = {},
-        } = data;
-        return new DirectionalSound(source, {
-            loop,
-            loopStart,
-            loopEnd,
-            autoplay,
-            reconnectOnReset,
-            name,
-            ...options,
-        });
+        const { source, ...options } = mergeSoundData(data);
+        return new DirectionalSound(source, options);
     }
 }

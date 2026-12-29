@@ -27,6 +27,7 @@ import Audio, { AUDIO_RAMPS } from "./audio/Audio";
 import AmbientSound from "./audio/ambientSound";
 import DirectionalSound from "./audio/directionalSound";
 import Sound from "./audio/sound";
+import type { SoundPlayOptions, SoundPlayMode } from "./audio/sound";
 
 import * as THREE from "three";
 import { Vector3, EventDispatcher } from "three";
@@ -244,3 +245,5 @@ export {
     map,
     object,
 };
+
+export type { SoundPlayOptions, SoundPlayMode };

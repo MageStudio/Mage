@@ -24,8 +24,70 @@ export interface SoundSetupConfig {
     deferred?: boolean;
 }
 
+export const MAX_VOICES = 8;
+export const MIN_PITCH = 0.1;
+export const MAX_PITCH = 16;
+// Short fade on pause, resume and when a copy is replaced or stopped, to avoid clicks.
+export const VOICE_FADE_MS = 10;
+
+export type SoundPlayMode = "restart" | "overlap";
+
+export interface SoundPlayOptions {
+    /** 0 to 1. Missing or undefined means the sound's own volume. This play only. */
+    volume?: number;
+    /** Missing or undefined means the sound's own loop setting. */
+    loop?: boolean;
+    /** Playback rate, 0.1 to 16. Default 1. */
+    pitch?: number;
+    /** "restart" (default) restarts a playing sound; "overlap" adds a copy, up to 8. */
+    mode?: SoundPlayMode;
+    /** Fade-in in milliseconds. Default 0 (none). */
+    delay?: number;
+    ramp?: string;
+}
+
+// One playing (or paused) copy of the sound. A source node can start only once and cannot
+// pause, so a pause records the position and a resume makes a new source.
+interface Voice {
+    source: AudioBufferSourceNode;
+    gain: GainNode;
+    startedAt: number; // context time at which `offset` was the position
+    offset: number; // seconds into the buffer at `startedAt`
+    pitch: number;
+    rate: number; // pitch * 2^(detune / 1200), seconds of buffer per second
+    volume: number;
+    loop: boolean;
+    paused: boolean;
+    dead: boolean;
+}
+
+const clampVolume = (value: unknown, fallback: number): number =>
+    typeof value === "number" && Number.isFinite(value) ? clamp(value, 0, 1) : fallback;
+
+const clamp = (value: number, min: number, max: number): number =>
+    Math.min(max, Math.max(min, value));
+
+export const normalizePitch = (pitch: unknown): number =>
+    typeof pitch === "number" && Number.isFinite(pitch) ? clamp(pitch, MIN_PITCH, MAX_PITCH) : 1;
+
+/**
+ * Merges the data given to `create` with its `options`: a defined top-level field wins over
+ * the same field in `options`, which holds the values from when the sound was first created.
+ */
+export const mergeSoundData = (data: SoundData = {}): SoundOptions => {
+    const { options = {}, ...top } = data;
+    const merged: SoundOptions = { ...options };
+
+    Object.keys(top).forEach(key => {
+        if (top[key] !== undefined) merged[key] = top[key];
+    });
+
+    return merged;
+};
+
 export interface SoundOptions {
     source?: string;
+    volume?: number;
     loop?: boolean;
     loopStart?: number;
     loopEnd?: number;
@@ -59,12 +121,14 @@ export default class Sound extends Entity {
     declare setupCompleted: boolean;
     declare hasPlayed: boolean;
     declare buffer: AudioBuffer | null;
-    declare audioNode: AudioBufferSourceNode | null;
+    declare voices: Voice[];
+    declare fadingVoices: Set<Voice>;
+    declare volume: number;
+    declare warned: boolean;
     declare volumeNode: GainNode | null;
     declare detuneValue: number;
     declare holder: any;
     declare disposing: boolean;
-    declare stopTimeout: ReturnType<typeof setTimeout> | undefined;
     declare convolverNode: ConvolverNode;
     declare mixerNode: any;
     declare plainGainNode: GainNode;
@@ -75,6 +139,7 @@ export default class Sound extends Entity {
     constructor(options: SoundOptions = {}) {
         const {
             source,
+            volume,
             loop = false,
             loopStart,
             loopEnd,
@@ -87,6 +152,7 @@ export default class Sound extends Entity {
         super({
             ...options,
             source,
+            volume,
             loop,
             loopStart,
             loopEnd,
@@ -98,6 +164,7 @@ export default class Sound extends Entity {
         this.setupConfig = setupConfig;
 
         this.source = source;
+        this.volume = clampVolume(volume, DEFAULT_AUDIO_NODE_VOLUME);
         this.loop = loop;
         this.loopStart = loopStart;
         this.loopEnd = loopEnd;
@@ -111,7 +178,9 @@ export default class Sound extends Entity {
         this.hasPlayed = false;
 
         this.buffer = null;
-        this.audioNode = null;
+        this.voices = [];
+        this.fadingVoices = new Set();
+        this.warned = false;
         this.volumeNode = null;
 
         this.detuneValue = 0;
@@ -160,7 +229,11 @@ export default class Sound extends Entity {
     }
 
     isPlaying(): boolean {
-        return this.playing;
+        return this.voices.some(voice => !voice.paused);
+    }
+
+    isPaused(): boolean {
+        return this.voices.length > 0 && this.voices.every(voice => voice.paused);
     }
 
     isSetupCompleted(): boolean {
@@ -171,51 +244,71 @@ export default class Sound extends Entity {
         return this.connected;
     }
 
+    private syncPlaying(): void {
+        this.playing = this.isPlaying();
+    }
+
     setupAudio(): void {
-        this.createAudioNode();
+        // Without a context (it is created when the audio assets load) the setup waits for the
+        // first play.
+        if (!Audio.context) return;
+
         this.createVolumeNode();
         this.setBuffer();
-        this.setupAudioNodeLoop();
-
-        this.audioNode.removeEventListener(ENTITY_EVENTS.AUDIO.ENDED, this.onSoundEnded.bind(this));
-        this.audioNode.addEventListener(ENTITY_EVENTS.AUDIO.ENDED, this.onSoundEnded.bind(this));
 
         this.setupCompleted = true;
     }
 
     setSource(source: string): void {
+        if (source === this.source) return;
+
+        this.stop(0);
         this.source = source;
+        this.buffer = null;
+        this.warned = false;
+        this.extendOptions({ source });
+        this.setBuffer();
     }
 
     getSource(): string | undefined {
         return this.source;
     }
 
-    get sampleRate(): number {
-        return this.buffer.sampleRate;
+    setLoop(loop: boolean): void {
+        this.loop = Boolean(loop);
+        this.extendOptions({ loop: this.loop });
     }
 
+    getLoop(): boolean {
+        return this.loop;
+    }
+
+    setAutoplay(autoplay: boolean): void {
+        this.autoplay = Boolean(autoplay);
+        this.extendOptions({ autoplay: this.autoplay });
+    }
+
+    getAutoplay(): boolean | undefined {
+        return this.autoplay;
+    }
+
+    get sampleRate(): number {
+        return this.buffer ? this.buffer.sampleRate : 0;
+    }
+
+    // In milliseconds. The node's loopStart and loopEnd are in seconds.
     get duration(): number {
-        return this.buffer.duration * 1000;
+        return this.buffer ? this.buffer.duration * 1000 : 0;
     }
 
     get numberOfChannels(): number {
-        return this.buffer.numberOfChannels;
-    }
-
-    createAudioNode(): void {
-        this.audioNode = Audio.context.createBufferSource();
-    }
-
-    setupAudioNodeLoop(): void {
-        this.audioNode.loop = this.loop;
-        this.audioNode.loopEnd = this.loopEnd === undefined ? this.duration : this.loopEnd;
-        this.audioNode.loopStart = this.loopStart === undefined ? this.duration : this.loopStart;
+        return this.buffer ? this.buffer.numberOfChannels : 0;
     }
 
     createVolumeNode(): void {
+        // The per-copy gains carry the volume, this node only sums the copies.
         this.volumeNode = Audio.context.createGain();
-        this.volumeNode.gain.value = DEFAULT_AUDIO_NODE_VOLUME;
+        this.volumeNode.gain.value = 1;
     }
 
     tryAutoplay(): void {
@@ -224,13 +317,17 @@ export default class Sound extends Entity {
         }
     }
 
+    /** Where each copy connects to: the volume node, or the panner for a directional sound. */
+    getVoiceInput(): AudioNode {
+        return this.volumeNode;
+    }
+
     connect(): void {
         if (this.isConnected()) {
             this.disconnect();
         }
 
         this.volumeNode.connect(Audio.getMasterVolumeNode());
-        this.audioNode.connect(this.volumeNode);
         this.connected = true;
 
         this.tryAutoplay();
@@ -239,49 +336,33 @@ export default class Sound extends Entity {
     disconnect(): void {
         if (this.isConnected()) {
             this.volumeNode.disconnect();
-            this.audioNode.disconnect();
             this.connected = false;
         }
     }
 
-    reset = (): void => {
-        // Entity.dispose() calls reset() before it sets the disposed flag, so check both.
-        if (this.disposing || this.isDisposed()) return;
-
-        this.stopTimeout = undefined;
-        this.playing = false;
-
-        this.disconnect();
-
-        this.setupAudio();
-        this.connect();
-    };
-
     dispose(): void {
         this.disposing = true;
+        this.stopAllNow();
         super.dispose();
-        // A deferred sound that never played has no volumeNode to ramp down.
-        if (this.volumeNode) {
-            this.stop();
-        }
-        this.clearStopTimeout();
         this.disconnect();
         Audio.removeSound(this);
     }
 
-    clearStopTimeout(): void {
-        if (this.stopTimeout !== undefined) {
-            clearTimeout(this.stopTimeout);
-            this.stopTimeout = undefined;
-        }
+    getVolume(): number {
+        return this.volume;
     }
 
-    getVolume(): number | undefined {
-        return this.volumeNode ? this.volumeNode.gain.value : Audio.getVolume();
-    }
+    /** The sound's own volume, 0 to 1, kept for every later play. Non-finite values are ignored. */
+    setVolume(value: number): void {
+        if (typeof value !== "number" || !Number.isFinite(value)) return;
 
-    setVolume(value = DEFAULT_AUDIO_NODE_VOLUME): void {
-        this.volumeNode.gain.setValueAtTime(value, Audio.context.currentTime);
+        this.volume = clamp(value, 0, 1);
+
+        const now = this.now();
+        this.voices.forEach(voice => {
+            voice.volume = this.volume;
+            if (!voice.paused) this.setGain(voice, this.volume, now);
+        });
     }
 
     hasBuffer(): boolean {
@@ -289,87 +370,352 @@ export default class Sound extends Entity {
     }
 
     setBuffer(): boolean {
-        if (!this.getSource()) {
-            console.error(AUDIO_SOURCE_NOT_DEFINED);
-            return false;
-        }
+        if (!this.getSource()) return false;
 
         const buffer = Audio.get(this.source);
 
-        if (!buffer) {
-            console.error(AUDIO_UNABLE_TO_LOAD_SOUND);
-            return false;
-        }
+        if (!buffer) return false;
 
         this.buffer = buffer;
-        this.audioNode.buffer = buffer;
 
         return true;
     }
 
-    play(
-        volume = this.getVolume(),
-        delay = DEFAULT_AUDIO_NODE_RAMP_TIME,
+    private now(): number {
+        return Audio.context ? Audio.context.currentTime : 0;
+    }
+
+    private setGain(voice: Voice, value: number, now: number): void {
+        const param = voice.gain.gain;
+        if (param.cancelScheduledValues) param.cancelScheduledValues(now);
+        param.setValueAtTime(value, now);
+    }
+
+    private rampGain(
+        voice: Voice,
+        from: number,
+        to: number,
+        now: number,
+        ms: number,
+        ramp: string,
+    ) {
+        const param = voice.gain.gain;
+        const end = now + ms / 1000;
+
+        if (param.cancelScheduledValues) param.cancelScheduledValues(now);
+
+        if (ramp === AUDIO_RAMPS.EXPONENTIAL) {
+            param.setValueAtTime(Math.max(from, ALMOST_ZERO), now);
+            param.exponentialRampToValueAtTime(Math.max(to, ALMOST_ZERO), end);
+        } else {
+            param.setValueAtTime(from, now);
+            param.linearRampToValueAtTime(to, end);
+        }
+    }
+
+    // Seconds into the buffer that a copy has reached at `now`.
+    private positionOf(voice: Voice, now: number): number {
+        if (voice.paused) return voice.offset;
+
+        const duration = this.buffer ? this.buffer.duration : 0;
+        const position = voice.offset + Math.max(0, now - voice.startedAt) * voice.rate;
+
+        if (duration <= 0) return 0;
+
+        return voice.loop ? position % duration : Math.min(position, duration);
+    }
+
+    private effectiveRate(pitch: number): number {
+        return pitch * Math.pow(2, this.detuneValue / 1200);
+    }
+
+    // Begins a copy at `offset` seconds. `fadeMs` is the fade-in.
+    private startVoice(
+        { volume, loop, pitch }: { volume: number; loop: boolean; pitch: number },
+        offset: number,
+        fadeMs: number,
+        ramp: string,
+    ): Voice {
+        const now = this.now();
+        const source = Audio.context.createBufferSource();
+        const gain = Audio.context.createGain();
+
+        source.buffer = this.buffer;
+        source.loop = loop;
+        if (loop && this.loopStart !== undefined) source.loopStart = this.loopStart;
+        if (loop && this.loopEnd !== undefined) source.loopEnd = this.loopEnd;
+        source.playbackRate.value = pitch;
+        source.detune.value = this.detuneValue;
+
+        const voice: Voice = {
+            source,
+            gain,
+            startedAt: now,
+            offset,
+            pitch,
+            rate: this.effectiveRate(pitch),
+            volume,
+            loop,
+            paused: false,
+            dead: false,
+        };
+
+        source.addEventListener(ENTITY_EVENTS.AUDIO.ENDED, () => this.onVoiceEnded(voice));
+
+        source.connect(gain);
+        gain.connect(this.getVoiceInput());
+
+        if (fadeMs > 0) {
+            this.rampGain(voice, 0, volume, now, fadeMs, ramp);
+        } else {
+            this.setGain(voice, volume, now);
+        }
+
+        source.start(0, offset);
+
+        this.voices.push(voice);
+        this.hasPlayed = true;
+        this.syncPlaying();
+
+        return voice;
+    }
+
+    // Takes a copy out of `voices` and silences it. It cleans up when its source ends.
+    private retireVoice(
+        voice: Voice,
+        fadeMs = VOICE_FADE_MS,
         ramp: string = AUDIO_RAMPS.LINEAR,
-    ): this {
-        if (this.isPlaying()) return this;
+    ): void {
+        const index = this.voices.indexOf(voice);
+        if (index !== -1) this.voices.splice(index, 1);
+
+        if (voice.dead) return;
+        voice.dead = true;
+
+        if (voice.paused) {
+            this.releaseVoice(voice);
+            return;
+        }
+
+        const now = this.now();
+
+        if (fadeMs > 0) {
+            this.rampGain(voice, voice.volume, 0, now, fadeMs, ramp);
+            voice.source.stop(now + fadeMs / 1000);
+            this.fadingVoices.add(voice);
+        } else {
+            voice.source.stop(now);
+            this.releaseVoice(voice);
+        }
+    }
+
+    private releaseVoice(voice: Voice): void {
+        this.fadingVoices.delete(voice);
+        voice.source.disconnect();
+        voice.gain.disconnect();
+    }
+
+    // Stops every copy at once, fades included, without firing the ended event.
+    private stopAllNow(): void {
+        [...this.voices].forEach(voice => this.retireVoice(voice, 0));
+        this.fadingVoices.forEach(voice => {
+            voice.source.stop(this.now());
+            this.releaseVoice(voice);
+        });
+        this.syncPlaying();
+    }
+
+    private onVoiceEnded(voice: Voice): void {
+        // a retired copy, or a paused one whose source ran out its fade
+        if (voice.dead || voice.paused) {
+            this.releaseVoice(voice);
+            return;
+        }
+
+        voice.dead = true;
+        this.releaseVoice(voice);
+        const index = this.voices.indexOf(voice);
+        if (index !== -1) this.voices.splice(index, 1);
+        this.syncPlaying();
+
+        if (this.voices.length === 0 && !this.disposing) {
+            this.dispatchEvent({ type: ENTITY_EVENTS.AUDIO.ENDED });
+        }
+    }
+
+    /**
+     * Whether a play can start now. Warns once per sound when there is nothing to play, and
+     * stays quiet in edit mode.
+     */
+    private canPlay(loop: boolean): boolean {
+        if (Audio.editMode || this.disposing || this.isDisposed()) return false;
+        if (!Audio.context) return false;
+
         if (!this.isSetupCompleted()) this.setupAudio();
         if (!this.isConnected()) this.connect();
 
-        this.setVolume(0);
-        this.audioNode.start();
+        if (!this.hasBuffer()) this.setBuffer();
 
-        this.hasPlayed = true;
-        this.playing = true;
-
-        const audioDelay = delay / 1000; // linearRampToValueAtTime/exponentialRampToValueAtTime requires time to be expressed in seconds
-
-        if (ramp === AUDIO_RAMPS.LINEAR) {
-            this.volumeNode.gain.linearRampToValueAtTime(
-                volume,
-                Audio.context.currentTime + audioDelay,
-            );
-        } else {
-            this.volumeNode.gain.exponentialRampToValueAtTime(
-                volume,
-                Audio.context.currentTime + audioDelay,
-            );
+        if (!this.hasBuffer()) {
+            if (!this.warned) {
+                this.warned = true;
+                console.warn(
+                    this.getSource() ? AUDIO_UNABLE_TO_LOAD_SOUND : AUDIO_SOURCE_NOT_DEFINED,
+                );
+            }
+            return false;
         }
+
+        // Before the player taps, the browser keeps the context suspended. A one-shot asked
+        // for then is skipped; looping music is queued and starts at the first tap.
+        if (Audio.context.state === "suspended" && !loop) return false;
+
+        return true;
+    }
+
+    private resumeVoices(
+        overrides: { volume?: number; loop?: boolean; pitch?: number } = {},
+    ): void {
+        const paused = this.voices.filter(voice => voice.paused);
+
+        this.voices = this.voices.filter(voice => !voice.paused);
+
+        paused.forEach(voice => {
+            voice.dead = true;
+            this.releaseVoice(voice);
+
+            this.startVoice(
+                {
+                    volume: overrides.volume ?? voice.volume,
+                    loop: overrides.loop ?? voice.loop,
+                    pitch: overrides.pitch ?? voice.pitch,
+                },
+                voice.offset,
+                VOICE_FADE_MS,
+                AUDIO_RAMPS.LINEAR,
+            );
+        });
+
+        this.syncPlaying();
+    }
+
+    /**
+     * Plays the sound.
+     *
+     * `play({ volume?, loop?, pitch?, mode?, delay?, ramp? })` is the object form: a missing
+     * key means the sound's own value, and there is no fade-in unless `delay` is given.
+     * `play(volume, delay, ramp)` is the older positional form: it does nothing while the
+     * sound is playing and fades in over 100 ms by default.
+     * Either form goes on from the paused point when the sound was paused.
+     */
+    play(options?: SoundPlayOptions): this;
+    play(volume?: number, delay?: number, ramp?: string): this;
+    play(first?: SoundPlayOptions | number, delay?: number, ramp?: string): this {
+        if (first !== null && typeof first === "object") {
+            return this.playWithOptions(first);
+        }
+
+        const volume = clampVolume(first, this.volume);
+        const fade = delay === undefined ? DEFAULT_AUDIO_NODE_RAMP_TIME : delay;
+
+        if (!this.canPlay(this.loop)) return this;
+
+        if (this.isPaused()) {
+            this.resumeVoices();
+            return this;
+        }
+        if (this.isPlaying()) return this;
+
+        this.startVoice({ volume, loop: this.loop, pitch: 1 }, 0, fade, ramp || AUDIO_RAMPS.LINEAR);
 
         return this;
     }
 
-    onSoundEnded(): void {
-        this.reset();
-        this.dispatchEvent({ type: ENTITY_EVENTS.AUDIO.ENDED });
-    }
+    private playWithOptions(options: SoundPlayOptions): this {
+        const loop = typeof options.loop === "boolean" ? options.loop : this.loop;
+        const hasPitch = options.pitch !== undefined;
+        const pitch = normalizePitch(options.pitch);
+        const volume = clampVolume(options.volume, this.volume);
 
-    stop(delay = DEFAULT_AUDIO_NODE_RAMP_TIME, ramp: string = AUDIO_RAMPS.LINEAR): this {
-        const audioDelay = delay / 1000; // linearRampToValueAtTime/exponentialRampToValueAtTime requires time to be expressed in seconds
+        if (!this.canPlay(loop)) return this;
 
-        if (ramp === AUDIO_RAMPS.LINEAR) {
-            this.volumeNode.gain.linearRampToValueAtTime(
-                ALMOST_ZERO,
-                Audio.context.currentTime + audioDelay,
-            );
-        } else {
-            this.volumeNode.gain.exponentialRampToValueAtTime(
-                ALMOST_ZERO,
-                Audio.context.currentTime + audioDelay,
-            );
+        if (this.isPaused()) {
+            this.resumeVoices({
+                volume: options.volume === undefined ? undefined : volume,
+                loop: typeof options.loop === "boolean" ? loop : undefined,
+                pitch: hasPitch ? pitch : undefined,
+            });
+            return this;
         }
 
-        this.clearStopTimeout();
-        this.stopTimeout = setTimeout(this.reset, delay);
+        if (options.mode === "overlap") {
+            while (this.voices.length >= MAX_VOICES) {
+                this.retireVoice(this.voices[0]);
+            }
+        } else {
+            [...this.voices].forEach(voice => this.retireVoice(voice));
+        }
+
+        const fade = Number.isFinite(options.delay) ? Math.max(0, options.delay) : 0;
+
+        this.startVoice({ volume, loop, pitch }, 0, fade, options.ramp || AUDIO_RAMPS.LINEAR);
+
+        return this;
+    }
+
+    /** Pauses every copy. The next `play` goes on from the same points. */
+    pause(): this {
+        const now = this.now();
+
+        this.voices
+            .filter(voice => !voice.paused)
+            .forEach(voice => {
+                voice.offset = this.positionOf(voice, now);
+                voice.paused = true;
+
+                this.rampGain(voice, voice.volume, 0, now, VOICE_FADE_MS, AUDIO_RAMPS.LINEAR);
+                voice.source.stop(now + VOICE_FADE_MS / 1000);
+                // this source is spent; resuming makes a new one
+                this.fadingVoices.add(voice);
+            });
+
+        this.syncPlaying();
+
+        return this;
+    }
+
+    /** Stops every copy. The next `play` starts from 0. */
+    stop(delay = VOICE_FADE_MS, ramp: string = AUDIO_RAMPS.LINEAR): this {
+        if (this.voices.length === 0) return this;
+
+        [...this.voices].forEach(voice => this.retireVoice(voice, delay, ramp));
+        this.syncPlaying();
+
+        if (!this.disposing) {
+            this.dispatchEvent({ type: ENTITY_EVENTS.AUDIO.ENDED });
+        }
 
         return this;
     }
 
     detune(value: number): void {
-        if (this.audioNode) {
-            this.detuneValue = value;
-            this.audioNode.detune.value = this.detuneValue;
-        }
+        const now = this.now();
+        const detune = Number.isFinite(value) ? value : 0;
+
+        // bank the position reached at the old rate before the rate changes
+        this.voices
+            .filter(voice => !voice.paused)
+            .forEach(voice => {
+                voice.offset = this.positionOf(voice, now);
+                voice.startedAt = now;
+            });
+
+        this.detuneValue = detune;
+
+        this.voices.forEach(voice => {
+            voice.rate = this.effectiveRate(voice.pitch);
+            if (!voice.paused) voice.source.detune.value = detune;
+        });
     }
 
     getDetune(): number {
@@ -449,7 +795,7 @@ export default class Sound extends Entity {
             loopEnd: this.loopEnd,
             autoplay: this.autoplay,
             reconnectOnReset: this.reconnectOnReset,
-            volume: this.getVolume(),
+            volume: this.volume,
             detune: this.getDetune(),
             hasPlayed: this.hasPlayed,
             playing: this.isPlaying(),
@@ -461,15 +807,6 @@ export default class Sound extends Entity {
     }
 
     static create(data: SoundData = {}): Sound {
-        const { source, loop, loopStart, loopEnd, autoplay, reconnectOnReset, options = {} } = data;
-        return new Sound({
-            source,
-            loop,
-            loopStart,
-            loopEnd,
-            autoplay,
-            reconnectOnReset,
-            ...options,
-        });
+        return new Sound(mergeSoundData(data));
     }
 }

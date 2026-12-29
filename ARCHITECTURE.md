@@ -46,6 +46,13 @@ a single ES module.
 - `src/scripts/`: `BaseScript.ts`, `StaticScript.ts`, `Scripts.ts` and `src/scripts/builtin/`.
 - `src/lights/`, `src/materials/`, `src/models/`, `src/images/`, `src/audio/`, `src/video/`,
   `src/loaders/`, `src/controls/`: asset managers and feature modules.
+- `src/audio/`: `Audio.ts` owns the AudioContext, the master gain (default 1), the buffer map and
+  `setEditMode` (no sound starts while on). `sound.ts` (with `ambientSound.ts` and
+  `directionalSound.ts`) plays through "voices": one source node and gain per playing copy
+  (a source node starts once and cannot pause, so a pause records the position and a resume
+  makes a new source). Graph: source, voice gain, (panner), the sound's `volumeNode`, master.
+  Up to 8 copies per sound in `mode: "overlap"`; `play`, `pause`, `stop` and `setVolume` act on
+  every copy. The sound's own volume (default 1, 0 to 1) lives in `Sound.volume`.
 - `src/fx/`: materials (water, ocean, mirror), scenery (sky, skybox), shaders, particles,
   post-processing.
 - `src/lib/`: shared helpers (math, uuid, colour, easing, feature detection, URL and query).

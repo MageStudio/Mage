@@ -1,6 +1,7 @@
 import { ENTITY_TYPES } from "../entities/constants";
 import { generateRandomName } from "../lib/uuid";
 import Sound from "./sound";
+import { mergeSoundData } from "./sound";
 import type { SoundOptions } from "./sound";
 
 export interface AmbientSoundData extends SoundOptions {
@@ -19,24 +20,7 @@ export default class AmbientSound extends Sound {
     }
 
     static create(data: AmbientSoundData = {}): AmbientSound {
-        const {
-            source,
-            loop,
-            loopStart,
-            loopEnd,
-            autoplay,
-            reconnectOnReset,
-            name,
-            options = {},
-        } = data;
-        return new AmbientSound(source, {
-            loop,
-            loopStart,
-            loopEnd,
-            autoplay,
-            reconnectOnReset,
-            name,
-            ...options,
-        });
+        const { source, ...options } = mergeSoundData(data);
+        return new AmbientSound(source, options);
     }
 }
