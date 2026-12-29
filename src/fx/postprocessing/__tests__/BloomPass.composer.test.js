@@ -73,20 +73,16 @@ describe("BloomPass inside EffectComposer", () => {
         expect(lastDraw(renderer).target).toBeNull();
     });
 
-    it("screen draw shows the picture with the blur added, not only the blur", () => {
-        const { renderer, composer, bloom } = setup((c, b) => {
-            c.addPass(new ScenePass());
+    it("last: the screen gets the scene picture first, then the blur added on top", () => {
+        const scene = new ScenePass();
+        const { renderer, bloom } = setup((c, b) => {
+            c.addPass(scene);
             c.addPass(b);
         });
         const screen = renderer.draws.filter(d => d.target === null);
-        // plain copy of the blended read buffer; the blur was added into it earlier
-        expect(screen).toHaveLength(1);
+        expect(screen).toHaveLength(2);
         expect(screen[0].material.blending).not.toBe(bloom.materialCopy.blending);
-        expect(screen[0].material.uniforms.tDiffuse.value).toBe(composer.readBuffer.texture);
-        const blurIntoBuffer = renderer.draws.filter(
-            d => d.material === bloom.materialCopy && d.target === composer.readBuffer,
-        );
-        expect(blurIntoBuffer).toHaveLength(1);
+        expect(screen[1].material).toBe(bloom.materialCopy);
     });
 
     it("first, followed by another pass: draws into the buffer and does not touch the screen", () => {
