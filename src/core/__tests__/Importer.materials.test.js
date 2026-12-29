@@ -118,6 +118,24 @@ describe("Importer material round trip for models", () => {
         });
     });
 
+    test("a model keeps its other saved material edits when the type was never chosen", async () => {
+        const saved = makeModel(makeMaterials());
+        saved.getMaterials().forEach(m => {
+            m.wireframe = true;
+            m.transparent = true;
+            m.side = THREE.DoubleSide;
+        });
+
+        const loaded = await saveAndLoad(saved, () => makeModel(makeMaterials()));
+
+        loaded.getMaterials().forEach(m => {
+            expect(m.type).toBe("MeshStandardMaterial");
+            expect(m.wireframe).toBe(true);
+            expect(m.transparent).toBe(true);
+            expect(m.side).toBe(THREE.DoubleSide);
+        });
+    });
+
     test("an old save with a missing material type is not read as Basic", async () => {
         const data = JSON.parse(JSON.stringify(makeModel(makeMaterials()).toJSON(true)));
         delete data.materialTypeChosen;

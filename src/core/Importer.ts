@@ -223,13 +223,37 @@ export class Importer {
         return revived;
     }
 
-    static restoreSavedColors(element: any, savedMaterials: any[]): void {
+    // Applies every saved key the live material has (wireframe, transparent, side, roughness,
+    // colours, ...) onto the file's own materials. Texture maps are restored separately.
+    static restoreSavedProperties(element: any, savedMaterials: any[]): void {
         const materials = element.getMaterials();
         materials.forEach((material, index) => {
-            const color = savedMaterials[index]?.color;
-            if (material.color && color && typeof color.r === "number") {
-                material.color.setRGB(color.r, color.g, color.b);
-            }
+            const saved = savedMaterials[index];
+            if (!saved) return;
+
+            Object.keys(saved).forEach(key => {
+                if (key === "type" || material[key] === undefined) return;
+
+                const value = saved[key];
+                const current = material[key];
+
+                if (current && current.isColor) {
+                    if (value && typeof value.r === "number") {
+                        current.setRGB(value.r, value.g, value.b);
+                    }
+                } else if (current && current.isVector2) {
+                    if (value && typeof value.x === "number") {
+                        current.set(value.x, value.y);
+                    }
+                } else if (
+                    value !== null &&
+                    (typeof value === "number" || typeof value === "boolean") &&
+                    typeof current === typeof value
+                ) {
+                    material[key] = value;
+                }
+            });
+            material.needsUpdate = true;
         });
     }
 
@@ -262,8 +286,8 @@ export class Importer {
             element.isModel &&
             element.isModel()
         ) {
-            // The file's materials stay, but colour edits (setColor) live only in the saved data.
-            Importer.restoreSavedColors(element, elementData.materials);
+            // The file's materials stay, but edits (setColor, opacity, wireframe, ...) live only in the saved data.
+            Importer.restoreSavedProperties(element, elementData.materials);
         }
 
         // setting textures
