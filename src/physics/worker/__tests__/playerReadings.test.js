@@ -4,13 +4,27 @@ jest.mock("../world", () => ({
         addRigidBody: jest.fn(),
         addElement: jest.fn(),
         manifolds: [],
-        // What a ray cast sideways hits: { normal, fraction } or null.
-        rayHit: null,
+        fixedTimeStep: undefined,
+        // A flat wall the rays can hit: { normal: [x, z] pointing to the player, offset } for the
+        // plane normal . p = offset, optionally only between yMin and yMax, with the uuid of
+        // the body it belongs to (none for a ghost collider).
+        wall: null,
         getDynamicsWorld() {
-            const { manifolds, rayHit } = this;
+            const { manifolds, wall } = this;
             return {
                 rayTest: (from, to, callback) => {
-                    callback.hit = rayHit;
+                    if (!wall) return;
+                    const [nx, nz] = wall.normal;
+                    const startSide = nx * from.x() + nz * from.z() - wall.offset;
+                    const endSide = nx * to.x() + nz * to.z() - wall.offset;
+                    const y = from.y();
+                    if (startSide * endSide > 0 || startSide <= 0) return;
+                    if (y < (wall.yMin ?? -Infinity) || y > (wall.yMax ?? Infinity)) return;
+                    callback.hit = {
+                        normal: [nx, 0, nz],
+                        fraction: startSide / (startSide - endSide),
+                        uuid: wall.uuid,
+                    };
                 },
                 getDispatcher: () => ({
                     getNumManifolds: () => manifolds.length,
@@ -97,7 +111,8 @@ const tick = (body, state, dt = 1 / 60) => {
 
 beforeEach(() => {
     world.manifolds = [];
-    world.rayHit = null;
+    world.wall = null;
+    world.fixedTimeStep = undefined;
     dispatcher.sendBodyUpdate.mockClear();
     global.Ammo = {
         btVector3: Vec,
@@ -108,6 +123,7 @@ beforeEach(() => {
             hasHit = () => !!this.hit;
             get_m_hitNormalWorld = () => new Vec(...this.hit.normal);
             get_m_closestHitFraction = () => this.hit.fraction;
+            get_m_collisionObject = () => ({ uuid: this.hit.uuid });
         },
         btRigidBody: {},
     };
@@ -250,18 +266,64 @@ describe("player stopAtWalls", () => {
         expect(vel[0]).toBeCloseTo(0);
     });
 
+    // The player's capsule is 0.4 wide around the origin. A wall at x = 0.45 leaves a gap of
+    // 0.05 m, which a 1/60 s step closes at 2.7 m/s ((0.05 - 0.005) / (1 / 60)).
+    const ahead = (x, extra = {}) => ({
+        normal: [-1, 0],
+        offset: -x,
+        uuid: "wall",
+        ...extra,
+    });
+
     it("S5: stops short of a wall ahead so the impact cannot hold the fall back", () => {
-        // A hit at fraction 0.6 of the ray leaves a gap of 4.5 cm, which allows 2.7 m/s, not 5.
-        world.rayHit = { normal: [-1, 0, 0], fraction: 0.6 };
+        world.wall = ahead(0.45);
         const vel = run({ stopAtWalls: true }, []);
-        expect(vel[0]).toBeGreaterThan(0);
-        expect(vel[0]).toBeLessThan(3);
+        expect(vel[0]).toBeCloseTo(2.7);
     });
 
     it("S5: lets the player move on when the wall ahead is far", () => {
-        world.rayHit = { normal: [-1, 0, 0], fraction: 1 };
+        world.wall = ahead(0.9);
         const vel = run({ stopAtWalls: true }, []);
         expect(vel[0]).toBeCloseTo(5);
+    });
+
+    it("S5: limits a push at 45 degrees into a wall it touches, keeping the part along it", () => {
+        world.wall = ahead(0.4);
+        const vel = run({ stopAtWalls: true, cameraDirection: { x: 1, y: 0, z: 1 } }, []);
+        expect(vel[0]).toBeCloseTo(0);
+        expect(vel[2]).toBeCloseTo(5 * Math.SQRT1_2);
+    });
+
+    it("S5: limits a push at 60 degrees into a wall 1 cm away, along the wall's normal", () => {
+        world.wall = ahead(0.41);
+        const direction = { x: 0.5, y: 0, z: Math.sqrt(0.75) };
+        const vel = run({ stopAtWalls: true, cameraDirection: direction }, []);
+        expect(vel[0]).toBeCloseTo(0.3);
+        expect(vel[2]).toBeCloseTo(5 * Math.sqrt(0.75));
+    });
+
+    it("S5: uses the fixed step when the tick is shorter than it", () => {
+        world.fixedTimeStep = 1 / 60;
+        world.wall = ahead(0.45);
+        const body = makeBody([0, -3, 0]);
+        tick(
+            body,
+            { movement: { forward: true }, cameraDirection: CAMERA, speed: 5, stopAtWalls: true },
+            1 / 144,
+        );
+        expect(body.vel[0]).toBeCloseTo(2.7);
+    });
+
+    it("S5: finds a platform thinner than the ray spacing and a corner off the centre line", () => {
+        world.wall = ahead(0.45, { yMin: 0.1, yMax: 0.3 });
+        expect(run({ stopAtWalls: true }, [])[0]).toBeCloseTo(2.7);
+    });
+
+    it("S5: ignores a ghost collider and the player itself", () => {
+        world.wall = ahead(0.45, { uuid: undefined });
+        expect(run({ stopAtWalls: true }, [])[0]).toBeCloseTo(5);
+        world.wall = ahead(0.45, { uuid: "player" });
+        expect(run({ stopAtWalls: true }, [])[0]).toBeCloseTo(5);
     });
 
     it("does not treat the ground as a wall", () => {

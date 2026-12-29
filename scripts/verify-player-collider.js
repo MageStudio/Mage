@@ -73,11 +73,25 @@ const restingFeet = ({ width, height, originOffset, floor = true }) => {
 
 const CATCH_UP_FRAMES = 12;
 
-const initWorld = () => {
+// The length of one tick, as passed to the physics step and to the player update.
+let tickDt = DT;
+
+const initWorld = (fixedTimeStep = 1 / 120, dt = DT) => {
+    tickDt = dt;
+    // Free the previous world: every case builds its own, and the Ammo heap is finite.
+    if (world.dynamicsWorld) {
+        [
+            world.dynamicsWorld,
+            world.solver,
+            world.broadphase,
+            world.dispatcher,
+            world.collisionConfiguration,
+        ].forEach(object => Ammo.destroy(object));
+    }
     dispatched.length = 0;
     world.elements = {};
     world.initialised = false;
-    world.init({ gravity: { x: 0, y: -30, z: 0 }, fixedTimeStep: 1 / 120, maxSubSteps: 5 });
+    world.init({ gravity: { x: 0, y: -30, z: 0 }, fixedTimeStep, maxSubSteps: 5 });
 };
 
 const box = (uuid, [x, y, z], [width, height, length], mass = 0, kinematic = false) =>
@@ -100,8 +114,8 @@ const player = (position, state = {}) => {
 
 // One frame: step, then the player update. Returns what the main thread would receive.
 const frame = () => {
-    world.stepSimulation(DT);
-    handlePlayerUpdate(world.getElement("player"), DT);
+    world.stepSimulation(tickDt);
+    handlePlayerUpdate(world.getElement("player"), tickDt);
     return dispatched.filter(({ uuid }) => uuid === "player").pop();
 };
 
@@ -151,7 +165,7 @@ const jumpReadings = () => {
 };
 
 // Standing on a kinematic platform that moves by `velocity` metres per second.
-const onMovingPlatform = velocity => {
+const onMovingPlatform = (velocity, catchUpFrames = 0) => {
     initWorld();
     const origin = { x: 0, y: -0.5, z: 0 };
     box("lift", [origin.x, origin.y, origin.z], [6, 1, 6], 0, true);
@@ -169,7 +183,7 @@ const onMovingPlatform = velocity => {
         });
         // A lift that drops away faster than gravity pulls leaves the player in the air for its
         // first frames; that is a true reading, so the check starts once the player has caught up.
-        if (frame().grounded !== true && i > CATCH_UP_FRAMES) allGrounded = false;
+        if (frame().grounded !== true && i > catchUpFrames) allGrounded = false;
     }
     return allGrounded;
 };
@@ -183,6 +197,63 @@ const fallBeside = state => {
     let message;
     for (let i = 0; i < 30; i++) message = frame();
     return { fell: start - feetOf(message), message };
+};
+
+// S5 on awkward walls: how far a player falls in 0.5 s beside `wall` (a box spec, or none),
+// pushing along `direction` (a unit vector in x/z) with or without stopAtWalls.
+const SIDE_CASES = [
+    ["45 degree push", { direction: [Math.SQRT1_2, Math.SQRT1_2] }],
+    ["60 degree push", { direction: [0.5, Math.sqrt(0.75)] }],
+    [
+        "platform 0.3 m thick",
+        {
+            wall: [
+                [1.4, 99.8, 0],
+                [1, 0.3, 6],
+            ],
+        },
+    ],
+    [
+        "off-centre box corner",
+        {
+            wall: [
+                [1.4, 100, 0.35],
+                [1, 40, 0.6],
+            ],
+        },
+    ],
+    ["ticks of 1/120 with a fixed step of 1/60", { dt: 1 / 120, fixed: 1 / 60, startX: 0.33 }],
+    ["ticks of 1/144 with a fixed step of 1/60", { dt: 1 / 144, fixed: 1 / 60, startX: 0.29 }],
+];
+
+const sideFall = (
+    {
+        wall = [
+            [1.4, 100, 0],
+            [1, 40, 6],
+        ],
+        direction = [1, 0],
+        dt = DT,
+        startX = 0.2,
+        fixed = 1 / 120,
+    },
+    mode,
+) => {
+    initWorld(fixed, dt);
+    if (mode !== "free") box("wall", wall[0], wall[1]);
+    const push = {
+        movement: { forward: true },
+        cameraDirection: { x: direction[0], y: 0, z: direction[1] },
+        speed: 5,
+        stopAtWalls: mode === "stop",
+        // (mode "held": the same push without stopAtWalls)
+    };
+    player({ x: startX, y: 100, z: 0 }, mode === "free" ? {} : push);
+    const start = feetOf(frame());
+    let message;
+    const frames = Math.round(0.5 / dt);
+    for (let i = 0; i < frames; i++) message = frame();
+    return start - feetOf(message);
 };
 
 const wallChecks = () => {
@@ -288,11 +359,11 @@ ammoFactory().then(Ammo => {
         ["down", { x: 0, y: -2, z: 0 }],
         ["sideways", { x: 2, y: 0, z: 0 }],
     ].forEach(([name, velocity]) => {
-        const ok = onMovingPlatform(velocity);
+        const ok = onMovingPlatform(velocity, velocity.y < 0 ? CATCH_UP_FRAMES : 0);
         results.push([
             `grounded on a platform moving ${name}`,
             ok,
-            `grounded on every frame after the first ${CATCH_UP_FRAMES}: ${ok}`,
+            `grounded on every frame${velocity.y < 0 ? ` after the first ${CATCH_UP_FRAMES}` : ""}: ${ok}`,
         ]);
     });
 
@@ -306,6 +377,18 @@ ammoFactory().then(Ammo => {
         `free ${wall.free.toFixed(3)}, stopAtWalls ${wall.stopped.toFixed(3)}, ` +
             `without ${wall.held.toFixed(3)}, away vx ${wall.awayVx.toFixed(2)}`,
     ]);
+
+    SIDE_CASES.forEach(([name, options]) => {
+        // The control: a player free of walls, falling for the same time.
+        const free = sideFall(options, "free");
+        const stopped = sideFall(options, "stop");
+        const held = sideFall(options, "held");
+        results.push([
+            `stopAtWalls, ${name}: falls like a player with no wall (5%)`,
+            Math.abs(stopped - free) / free < 0.05,
+            `free ${free.toFixed(3)}, stopAtWalls ${stopped.toFixed(3)}, without ${held.toFixed(3)}`,
+        ]);
+    });
 
     const hold = peakOf(-1);
     const hop = peakOf(3);
