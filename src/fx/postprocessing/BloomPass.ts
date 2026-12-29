@@ -125,6 +125,15 @@ export default class BloomPass extends Pass {
 
         renderer.setRenderTarget(readBuffer);
         if (this.clear) renderer.clear();
-        this.fsQuad.render(renderer);
+
+        // The blur is added on top of the picture already in readBuffer, so the
+        // renderer must not auto clear it before drawing.
+        const oldAutoClear = renderer.autoClear;
+        renderer.autoClear = false;
+        try {
+            this.fsQuad.render(renderer);
+        } finally {
+            renderer.autoClear = oldAutoClear;
+        }
     }
 }
