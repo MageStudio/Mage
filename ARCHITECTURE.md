@@ -99,7 +99,19 @@ a single ES module.
    `disposeCurrentLevel` runs `running.dispose()` (so `onDispose` still sees `level`), then
    `State._endLevel()` (drops the level's subscriptions), `State._resetLevel()` (`level` back to
    `{}`) and `State.history.clear()`. `game` is untouched, also across `restart()`.
-10. Disposing a level calls `Physics.dispose()`, which sends `physics:terminate` and moves the
+10. Readings from the player body and from every body. `handlePlayerUpdate` reports `grounded` from
+   the dispatcher's contact manifolds that include the player: a contact within 0.02 whose normal
+   (oriented from the contact towards the player) points up. A wall touch or a ceiling does not
+   count, and `grounded` stays false from the tick a jump is applied until the player has left the
+   ground. Player state keys `stopAtWalls` (drops the sideways speed into a wall, also one just
+   ahead, found by short rays), `jumpSetsVelocity` (a jump sets the vertical speed instead of
+   adding an impulse) and `jumpCut: { above, factor }` (one-time, cleared after use, applied after
+   the jump of the same tick) arrive through `Physics.updateBodyState`. Every moving body's update
+   message carries `linearVelocity` (box, sphere, model, compound, player, vehicle chassis);
+   `Physics.handleBodyUpdate` stores it on the element, also when `applyPhysicsUpdate` is false,
+   and `Element.getLinearVelocity` returns it. `scripts/verify-player-collider.js` checks these on
+   the real Ammo build.
+11. Disposing a level calls `Physics.dispose()`, which sends `physics:terminate` and moves the
    state to TERMINATING.
 
 ## Boundaries and invariants

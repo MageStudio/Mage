@@ -4,9 +4,14 @@ jest.mock("../world", () => ({
         addRigidBody: jest.fn(),
         addElement: jest.fn(),
         manifolds: [],
+        // What a ray cast sideways hits: { normal, fraction } or null.
+        rayHit: null,
         getDynamicsWorld() {
-            const manifolds = this.manifolds;
+            const { manifolds, rayHit } = this;
             return {
+                rayTest: (from, to, callback) => {
+                    callback.hit = rayHit;
+                },
                 getDispatcher: () => ({
                     getNumManifolds: () => manifolds.length,
                     getManifoldByIndexInternal: i => manifolds[i],
@@ -62,7 +67,7 @@ const makeBody = (vel = [0, 0, 0]) => {
 // A contact between the player and another body. `normal` points from the other
 // body to the player; Bullet reports it from B to A, so it is flipped when the
 // player is body B.
-const contact = ({ normal, distance = 0, playerIsB = false }) => {
+const contact = ({ normal, point, distance = 0, playerIsB = false }) => {
     const other = { uuid: "other" };
     const player = { uuid: "player" };
     const n = playerIsB ? normal.map(c => -c) : normal;
@@ -73,12 +78,15 @@ const contact = ({ normal, distance = 0, playerIsB = false }) => {
         getContactPoint: () => ({
             getDistance: () => distance,
             get_m_normalWorldOnB: () => new Vec(...n),
+            get_m_positionWorldOnA: () => new Vec(...(point || [0, 0, 0])),
+            get_m_positionWorldOnB: () => new Vec(...(point || [0, 0, 0])),
         }),
     };
 };
 
 const GROUND = [0, 1, 0];
 const WALL_ON_PLUS_X = [-1, 0, 0]; // wall is at +x, so it pushes the player towards -x
+// The player's centre is at the origin; contact points are on its surface.
 const CAMERA = { x: 1, y: 0, z: 0 };
 const RIGHT = { right: true };
 
@@ -89,12 +97,18 @@ const tick = (body, state, dt = 1 / 60) => {
 
 beforeEach(() => {
     world.manifolds = [];
+    world.rayHit = null;
     dispatcher.sendBodyUpdate.mockClear();
     global.Ammo = {
         btVector3: Vec,
         btQuaternion: Vec,
         destroy: jest.fn(),
         castObject: o => o,
+        ClosestRayResultCallback: class {
+            hasHit = () => !!this.hit;
+            get_m_hitNormalWorld = () => new Vec(...this.hit.normal);
+            get_m_closestHitFraction = () => this.hit.fraction;
+        },
         btRigidBody: {},
     };
 });
@@ -109,6 +123,11 @@ describe("player grounded reading", () => {
 
     it("S4: is false at the highest point of a jump, with no contact and a vertical speed of 0", () => {
         expect(tick(makeBody([0, 0, 0]), {}).grounded).toBe(false);
+    });
+
+    it("S4: is true for a contact under the player whose normal has the wrong sign", () => {
+        world.manifolds = [contact({ normal: [0, -1, 0], point: [0, -0.9, 0] })];
+        expect(tick(makeBody(), {}).grounded).toBe(true);
     });
 
     it("is false when the player only touches a wall", () => {
@@ -220,6 +239,28 @@ describe("player stopAtWalls", () => {
 
     it("S9: without stopAtWalls the speed is set as before", () => {
         const vel = run({}, [contact({ normal: WALL_ON_PLUS_X })]);
+        expect(vel[0]).toBeCloseTo(5);
+    });
+
+    it("S5: finds the wall from the contact point when the reported normal has the wrong sign", () => {
+        // The contact is on the +x side of the player, but the normal says the opposite.
+        const vel = run({ stopAtWalls: true }, [
+            contact({ normal: [1, 0, 0], point: [0.4, 0, 0] }),
+        ]);
+        expect(vel[0]).toBeCloseTo(0);
+    });
+
+    it("S5: stops short of a wall ahead so the impact cannot hold the fall back", () => {
+        // A hit at fraction 0.6 of the ray leaves a gap of 4.5 cm, which allows 2.7 m/s, not 5.
+        world.rayHit = { normal: [-1, 0, 0], fraction: 0.6 };
+        const vel = run({ stopAtWalls: true }, []);
+        expect(vel[0]).toBeGreaterThan(0);
+        expect(vel[0]).toBeLessThan(3);
+    });
+
+    it("S5: lets the player move on when the wall ahead is far", () => {
+        world.rayHit = { normal: [-1, 0, 0], fraction: 1 };
+        const vel = run({ stopAtWalls: true }, []);
         expect(vel[0]).toBeCloseTo(5);
     });
 

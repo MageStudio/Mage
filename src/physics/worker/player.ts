@@ -58,6 +58,8 @@ export const addPlayer = data => {
     // Store for use in handlePlayerUpdate — offset is subtracted when
     // sending position back so the visual stays at the model origin.
     body._mass = mass;
+    body._radius = radius;
+    body._halfHeight = height * 0.5;
     body._originOffset = originOffset;
 
     world.addElement({ uuid, body, type: TYPES.PLAYER, state: DEFAULT_RIGIDBODY_STATE });
@@ -68,6 +70,8 @@ export const addPlayer = data => {
 const CONTACT_DISTANCE = 0.02;
 // A normal pointing up by more than this is ground; a flatter one (but not a ceiling) is a wall.
 const GROUND_NORMAL_Y = 0.5;
+// Contact points closer than this to the player's centre plane say nothing about the side.
+const SIDE_EPSILON = 0.01;
 
 interface PlayerContacts {
     ground: boolean;
@@ -75,12 +79,15 @@ interface PlayerContacts {
     walls: { x: number; z: number }[];
 }
 
-// Reads the dispatcher's contact manifolds that include the player body. The normal Bullet
-// reports points from body B to body A, so it is flipped when the player is B.
-const readContacts = (uuid: string): PlayerContacts => {
+// Reads the dispatcher's contact manifolds that include the player body. Bullet reports the
+// normal from body B to body A, so it is flipped when the player is B. Persistent contacts can
+// still arrive with the opposite sign, so when the contact point is clearly to one side of the
+// player's centre the normal is turned to point from the contact towards the player.
+const readContacts = (body: any, uuid: string): PlayerContacts => {
     const contacts: PlayerContacts = { ground: false, walls: [] };
     const ammoDispatcher = world.getDynamicsWorld().getDispatcher();
     const numManifolds = ammoDispatcher.getNumManifolds();
+    const centre = body.getWorldTransform().getOrigin();
 
     for (let i = 0; i < numManifolds; i++) {
         const manifold = ammoDispatcher.getManifoldByIndexInternal(i);
@@ -89,13 +96,22 @@ const readContacts = (uuid: string): PlayerContacts => {
             !playerIsA && Ammo.castObject(manifold.getBody1(), Ammo.btRigidBody).uuid === uuid;
         if (!playerIsA && !playerIsB) continue;
 
-        const sign = playerIsA ? 1 : -1;
         const numContacts = manifold.getNumContacts();
         for (let j = 0; j < numContacts; j++) {
             const point = manifold.getContactPoint(j);
             if (point.getDistance() > CONTACT_DISTANCE) continue;
 
             const normal = point.get_m_normalWorldOnB();
+            const onPlayer = playerIsA
+                ? point.get_m_positionWorldOnA()
+                : point.get_m_positionWorldOnB();
+            let sign = playerIsA ? 1 : -1;
+            const towardsPlayer =
+                normal.x() * (centre.x() - onPlayer.x()) +
+                normal.y() * (centre.y() - onPlayer.y()) +
+                normal.z() * (centre.z() - onPlayer.z());
+            if (Math.abs(towardsPlayer) > SIDE_EPSILON) sign = towardsPlayer > 0 ? 1 : -1;
+
             const ny = normal.y() * sign;
             if (ny > GROUND_NORMAL_Y) {
                 contacts.ground = true;
@@ -120,6 +136,73 @@ const removeIntoWalls = (vx: number, vz: number, walls: PlayerContacts["walls"])
             vz -= into * wall.z;
         }
     });
+    return { vx, vz };
+};
+
+// A wall closer than this (gap between the capsule and the wall) is reached in the next step.
+const WALL_SKIN = 0.005;
+
+// Looks ahead along the sideways velocity for walls. Touching a wall at speed lets friction eat
+// the fall in the very step of the impact, so the speed towards a wall is limited to what closes
+// the gap by the end of the step. Rays run at the centre and at the top and bottom of the
+// cylinder. They start inside the capsule, because Bullet misses a wall when a ray starts within
+// the shape margin (about 4 cm) of it, and it finds nothing of the capsule itself from there.
+const limitApproach = (body: any, vx: number, vz: number, dt: number) => {
+    const speed = Math.sqrt(vx * vx + vz * vz);
+    if (speed === 0) return { vx, vz };
+
+    const step = dt > 0 ? dt : 1 / 60;
+    const radius = body._radius ?? 0.4;
+    const halfCylinder = Math.max((body._halfHeight ?? 0.9) - radius, 0);
+    const dirX = vx / speed;
+    const dirZ = vz / speed;
+    const start = radius * 0.5;
+    const reach = radius + speed * step * 2 + 0.05;
+    const centre = body.getWorldTransform().getOrigin();
+    const dynamicsWorld = world.getDynamicsWorld();
+
+    const heights = halfCylinder > 0 ? [0, halfCylinder, -halfCylinder] : [0];
+    heights.forEach(dy => {
+        const from = new Ammo.btVector3(
+            centre.x() + dirX * start,
+            centre.y() + dy,
+            centre.z() + dirZ * start,
+        );
+        const to = new Ammo.btVector3(
+            centre.x() + dirX * reach,
+            centre.y() + dy,
+            centre.z() + dirZ * reach,
+        );
+        const callback = new Ammo.ClosestRayResultCallback(from, to);
+        dynamicsWorld.rayTest(from, to, callback);
+
+        if (callback.hasHit()) {
+            const hit = callback.get_m_hitNormalWorld();
+            const len = Math.sqrt(hit.x() * hit.x() + hit.z() * hit.z());
+            if (Math.abs(hit.y()) < GROUND_NORMAL_Y && len > 0) {
+                // Pointing from the wall to the player (the hit normal faces the ray).
+                const nx = hit.x() / len;
+                const nz = hit.z() / len;
+                const away = nx * dirX + nz * dirZ;
+                // Distance from the capsule to the wall, along the wall's normal.
+                const gap =
+                    (start + callback.get_m_closestHitFraction() * (reach - start) - radius) *
+                    Math.abs(away);
+                // Speed towards the wall, and the most that closes the gap this step.
+                const into = -(vx * nx + vz * nz);
+                const allowed = Math.max(gap - WALL_SKIN, 0) / step;
+                if (away < 0 && into > allowed) {
+                    vx += (into - allowed) * nx;
+                    vz += (into - allowed) * nz;
+                }
+            }
+        }
+
+        Ammo.destroy(callback);
+        Ammo.destroy(from);
+        Ammo.destroy(to);
+    });
+
     return { vx, vz };
 };
 
@@ -161,7 +244,7 @@ export const handlePlayerUpdate = (
     const characterSpeed = moveSpeed || 5;
 
     // What the player touches, as left by the last physics step.
-    const contacts = readContacts(uuid);
+    const contacts = readContacts(body, uuid);
     let jumped = false;
 
     // Jump — apply a one-time impulse (or set the vertical speed), then clear the flag so it
@@ -186,7 +269,11 @@ export const handlePlayerUpdate = (
     if (jumpCut) {
         const current = body.getLinearVelocity();
         if (current.y() > jumpCut.above) {
-            const cutVel = new Ammo.btVector3(current.x(), current.y() * jumpCut.factor, current.z());
+            const cutVel = new Ammo.btVector3(
+                current.x(),
+                current.y() * jumpCut.factor,
+                current.z(),
+            );
             body.setLinearVelocity(cutVel);
             Ammo.destroy(cutVel);
         }
@@ -239,7 +326,10 @@ export const handlePlayerUpdate = (
         // Set horizontal velocity directly for responsive movement
         let vx = moveX * characterSpeed;
         let vz = moveZ * characterSpeed;
-        if (stopAtWalls) ({ vx, vz } = removeIntoWalls(vx, vz, contacts.walls));
+        if (stopAtWalls) {
+            ({ vx, vz } = removeIntoWalls(vx, vz, contacts.walls));
+            ({ vx, vz } = limitApproach(body, vx, vz, dt));
+        }
         const newVel = new Ammo.btVector3(vx, currentY, vz);
         body.setLinearVelocity(newVel);
         Ammo.destroy(newVel);
