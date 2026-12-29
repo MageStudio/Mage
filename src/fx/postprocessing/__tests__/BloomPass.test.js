@@ -38,3 +38,43 @@ describe("BloomPass.render autoClear", () => {
         expect(renderer.autoClear).toBe(true);
     });
 });
+
+describe("BloomPass.render to screen", () => {
+    const run = renderToScreen => {
+        const renderer = makeRenderer(true);
+        const pass = new BloomPass({ renderToScreen });
+        const draws = [];
+        let target;
+        renderer.setRenderTarget = jest.fn(t => {
+            target = t;
+        });
+        renderer.render = jest.fn(() => {
+            draws.push({
+                target,
+                material: pass.fsQuad.material,
+                tDiffuse: pass.fsQuad.material.uniforms.tDiffuse.value,
+            });
+        });
+        const read = buffer();
+        pass.render(renderer, buffer(), read);
+        return { pass, draws, read };
+    };
+
+    it("draws the scene and then the additive blur into the canvas when it is the last pass", () => {
+        const { pass, draws, read } = run(true);
+        const screen = draws.filter(d => d.target === null);
+        expect(screen).toHaveLength(2);
+        // first the scene picture, replacing whatever the canvas holds
+        expect(screen[0].tDiffuse).toBe(read.texture);
+        expect(screen[0].material.blending).not.toBe(pass.materialCopy.blending);
+        // then the blur added on top
+        expect(screen[1].material).toBe(pass.materialCopy);
+        expect(screen[1].tDiffuse).toBe(pass.renderTargetY.texture);
+    });
+
+    it("does not draw into the canvas when it is not the last pass", () => {
+        const { draws, read } = run(false);
+        expect(draws.some(d => d.target === null)).toBe(false);
+        expect(draws[draws.length - 1].target).toBe(read);
+    });
+});
