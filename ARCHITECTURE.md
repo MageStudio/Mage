@@ -20,7 +20,8 @@ a single ES module.
   InstancedMesh batching of repeated model meshes), `universe.ts` (uuid to element
   lookup), `Assets.ts`, `Importer.ts` and `Exporter.ts` (level data in and out), `Stats.ts`,
   `window.ts`, and `src/core/input/` (keyboard, mouse, gamepad).
-- `src/entities/Entity.ts` and `src/entities/Element.ts`: base classes. Also `src/entities/camera.ts`,
+- `src/entities/Entity.ts` and `src/entities/Element.ts`: base classes. Also `src/entities/camera.ts`
+  (with the follow settings, whose three-free maths is in `src/entities/cameraFollow.ts`),
   `src/entities/base/` (Box, Sphere, Plane, Sprite, Label and other primitives) and
   `src/entities/animations/`.
 - `src/physics/index.ts`: main-thread physics facade. `src/physics/messages.ts`: message names.
@@ -76,15 +77,18 @@ a single ES module.
    polls until the worker reports ready. Physics can be turned off through `Config.physics()`.
 5. `GameRunner` imports level data via `Importer.importLevelSnapshot` (from `Config`), then
    calls `onStart` and resolves with the level.
-6. Each frame, `Level.render` (scheduled with `requestAnimationFrame`) runs `Instancing.update()`
-   when instancing is enabled, then updates particles,
-   scene, entity labels (`UI.updateLabels`), assets, stats, controls and input, then renders.
+6. Each frame, `Level.render` (scheduled with `requestAnimationFrame`) runs
+   `Scene.updateCameraFollow()`, which moves the scene camera towards its follow target unless
+   orbit, fly, first or third person controls are active, then `Instancing.update()` when
+   instancing is enabled. It draws, and only then updates particles, scene, entity labels
+   (`UI.updateLabels`), assets, controls, stats and input. Following first means the camera sees
+   where scripts and physics left the target.
 7. Entities that have colliders send `physics:add:*` messages to the worker. The worker steps
    the Ammo world and posts `physics:update` and collision messages back; `Physics` is an
    `EventDispatcher`, and `Scene` listens for `PHYSICS_EVENTS.UPDATE` to move bodies.
 8. `GameRunner.pause()` sets a paused flag on `GameRunner` and the level (`Level.render` keeps
-   drawing but skips updates, controls and assets), posts `physics:pause` through
-   `Physics.pause()`, pauses tweens, suspends audio and input, then calls `onPause` on the level
+   drawing but skips updates, controls and assets, and passes 0 to the camera follow so it
+   holds), posts `physics:pause` through `Physics.pause()`, pauses tweens, suspends audio and input, then calls `onPause` on the level
    and `Universe`; `resume()` reverses it. `GameRunner.restart()` defers (`setTimeout 0`) a
    dispose of the current level and a `start` of the same path and options, and concurrent calls
    share one promise.

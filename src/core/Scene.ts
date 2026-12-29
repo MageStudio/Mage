@@ -465,6 +465,22 @@ export class Scene {
         });
     }
 
+    /**
+     * Applies the scene camera's follow settings. Called by Level.render right before drawing, so
+     * it sees the latest scripts and physics; a dt of 0 re-applies the view without advancing it.
+     * Controls that position the camera win over follow.
+     */
+    updateCameraFollow(dt: number): void {
+        const camera = this.getCamera();
+        if (!camera) return;
+
+        if (Controls.isDrivingCamera()) {
+            camera.resetFollow();
+        } else {
+            camera.updateFollow(dt);
+        }
+    }
+
     update(dt: number): void {
         Universe.update(dt);
 

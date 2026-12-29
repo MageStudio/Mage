@@ -559,6 +559,8 @@ export class Importer {
                 // Add tags for selectability in editor
                 if (cameraData.tags) gameCamera.addTags(cameraData.tags);
 
+                if (cameraData.follow) gameCamera.setFollow(cameraData.follow);
+
                 // Add to Scene.elements so it appears in hierarchy
                 // (cast: Camera.getPosition's return type does not match Entity's, see its TODO(ts))
                 Scene.add(gameCamera.getBody(), gameCamera as unknown as Entity);
@@ -572,6 +574,7 @@ export class Importer {
                     if (cameraData.fov) sceneCamera.setFov(cameraData.fov);
                     if (cameraData.near) sceneCamera.setNear(cameraData.near);
                     sceneCamera.setFar(cameraFar);
+                    if (cameraData.follow) sceneCamera.setFollow(cameraData.follow);
                 }
             }
         }
