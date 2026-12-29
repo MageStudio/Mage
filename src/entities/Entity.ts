@@ -799,17 +799,9 @@ export default class Entity extends EventDispatcher {
 
             this.getBody().position.set(px, py, pz);
 
-            // Update matrix world to ensure skinned mesh skeletons follow the parent transform
+            // Skinned meshes follow through matrixWorld. Do not rebind the skeleton here:
+            // bind() with the moved matrixWorld would bake the move into bindMatrix and draw it twice.
             this.getBody().updateMatrixWorld(true);
-
-            // For skinned meshes, we need to rebind the skeleton after position change
-            // The bindMatrix captures where the mesh was when bound, so we need to update it
-            this.getBody().traverse((child: any) => {
-                if (child.isSkinnedMesh && child.skeleton) {
-                    // Rebind with current matrix to update the bind pose
-                    child.bind(child.skeleton, child.matrixWorld);
-                }
-            });
         }
     }
 
