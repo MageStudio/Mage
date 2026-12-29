@@ -1,5 +1,5 @@
 import { applyAnchor, isValidAnchor } from "./anchors";
-import { HUD_HIDDEN_CLASS } from "./styles";
+import { HUD_HIDDEN_CLASS, HUD_HOLD_CLASS, HUD_PRESSED_CLASS } from "./styles";
 
 export const TYPES = {
     label: "div",
@@ -7,11 +7,14 @@ export const TYPES = {
     input: "input",
 };
 
-const EVENTS = ["click", "change", "submit"];
+const EVENTS = ["click", "change", "submit", "press", "release"];
+const HOLD_EVENTS = ["press", "release"];
+const KEYBOARD_SOURCE = "keyboard";
+const isActivationKey = (key: string): boolean => key === "Enter" || key === " ";
 
 export type HudElementType = keyof typeof TYPES;
 
-export type HudEventName = "click" | "change" | "submit";
+export type HudEventName = "click" | "change" | "submit" | "press" | "release";
 
 export type HudEventHandler = (value?: any) => void;
 
@@ -38,7 +41,7 @@ export interface HudOptions {
 }
 
 interface ListenerEntry {
-    domEvent: string;
+    domEvent: string | null;
     handler: (event: any) => void;
 }
 
@@ -55,6 +58,10 @@ export class HudElement {
     declare element: any;
     declare anchor: string;
     declare offset: { x: number; y: number };
+    declare pressSources: Set<string | number>;
+    declare usesHold: boolean;
+    declare globalListening: boolean;
+    declare holdCleanup: Array<() => void>;
 
     constructor(definition: HudDefinition = {}, { editMode = false }: HudOptions = {}) {
         const { id, name, type, text, value, placeholder, anchor, offset, visible, style } =
@@ -72,7 +79,17 @@ export class HudElement {
         this.type = type;
         this.editMode = editMode;
         this.visible = visible !== false;
-        this.listeners = { click: new Map(), change: new Map(), submit: new Map() };
+        this.listeners = {
+            click: new Map(),
+            change: new Map(),
+            submit: new Map(),
+            press: new Map(),
+            release: new Map(),
+        };
+        this.pressSources = new Set();
+        this.usesHold = false;
+        this.globalListening = false;
+        this.holdCleanup = [];
 
         const element: any = document.createElement(TYPES[type]);
         element.style.position = "absolute";
@@ -92,6 +109,13 @@ export class HudElement {
         this.setAnchor(anchor, offset);
         this.applyVisibility();
         this.applyEditMode();
+
+        if (type !== "input") {
+            this.attachPressTracking();
+            if (type === "button") {
+                this.applyHoldStyles();
+            }
+        }
     }
 
     isInput(): boolean {
@@ -147,6 +171,7 @@ export class HudElement {
     }
 
     hide(): void {
+        this.releaseAll();
         this.visible = false;
         this.applyVisibility();
     }
@@ -172,6 +197,9 @@ export class HudElement {
     }
 
     setEditMode(editMode: boolean): void {
+        if (editMode) {
+            this.releaseAll();
+        }
         this.editMode = Boolean(editMode);
         this.applyEditMode();
         this.applyVisibility();
@@ -192,10 +220,19 @@ export class HudElement {
         if (!EVENTS.includes(event)) {
             throw new Error(`UI element "${this.name}": unknown event "${event}"`);
         }
-        if (event !== "click" && !this.isInput()) {
+        if (HOLD_EVENTS.includes(event) && this.isInput()) {
+            throw new Error(`UI element "${this.name}": "${event}" is not available on inputs`);
+        }
+        if (event !== "click" && !HOLD_EVENTS.includes(event) && !this.isInput()) {
             throw new Error(`UI element "${this.name}": "${event}" is only available on inputs`);
         }
         if (this.listeners[event].has(fn)) {
+            return;
+        }
+
+        if (HOLD_EVENTS.includes(event)) {
+            this.listeners[event].set(fn, { domEvent: null, handler: fn });
+            this.markHold();
             return;
         }
 
@@ -223,11 +260,155 @@ export class HudElement {
         if (!entry) {
             return;
         }
-        this.element.removeEventListener(entry.domEvent, entry.handler);
+        if (entry.domEvent) {
+            this.element.removeEventListener(entry.domEvent, entry.handler);
+        }
         this.listeners[event].delete(fn);
     }
 
-    dispose(): void {
+    isPressed(): boolean {
+        if (this.isInput()) {
+            return false;
+        }
+        this.markHold();
+        return this.pressSources.size > 0;
+    }
+
+    markHold(): void {
+        this.usesHold = true;
+        this.applyHoldStyles();
+        this.element.classList.toggle(HUD_PRESSED_CLASS, this.pressSources.size > 0);
+    }
+
+    applyHoldStyles(): void {
+        this.element.classList.add(HUD_HOLD_CLASS);
+    }
+
+    attachPressTracking(): void {
+        const { element } = this;
+        const listen = (target: any, event: string, handler: (e: any) => void) => {
+            target.addEventListener(event, handler);
+            this.holdCleanup.push(() => target.removeEventListener(event, handler));
+        };
+
+        listen(element, "pointerdown", (e: any) => {
+            if (this.editMode || (e.button !== undefined && e.button !== 0)) {
+                return;
+            }
+            const id = e.pointerId ?? "mouse";
+            // Touch pointers are captured by the element they start on: let go so that
+            // pointerleave fires when the finger slides off.
+            if (
+                typeof element.hasPointerCapture === "function" &&
+                typeof element.releasePointerCapture === "function" &&
+                element.hasPointerCapture(id)
+            ) {
+                element.releasePointerCapture(id);
+            }
+            this.addSource(id);
+        });
+        const end = (e: any) => this.removeSource(e.pointerId ?? "mouse");
+        listen(element, "pointerup", end);
+        listen(element, "pointercancel", end);
+        listen(element, "pointerleave", end);
+
+        // Keeps a mouse click from focusing the button, so a later Space does not press it.
+        listen(element, "mousedown", (e: any) => {
+            if (this.usesHold && !this.editMode) {
+                e.preventDefault();
+            }
+        });
+        listen(element, "contextmenu", (e: any) => {
+            if (this.type === "button" || this.usesHold) {
+                e.preventDefault();
+            }
+        });
+
+        listen(element, "keydown", (e: any) => {
+            if (!this.editMode && !e.repeat && isActivationKey(e.key)) {
+                this.addSource(KEYBOARD_SOURCE);
+            }
+        });
+        listen(element, "keyup", (e: any) => {
+            if (isActivationKey(e.key)) {
+                this.removeSource(KEYBOARD_SOURCE);
+            }
+        });
+        listen(element, "blur", () => this.removeSource(KEYBOARD_SOURCE));
+    }
+
+    onWindowPointerEnd = (e: any): void => this.removeSource(e.pointerId ?? "mouse");
+
+    onWindowBlur = (): void => this.releaseAll();
+
+    onVisibilityChange = (): void => {
+        if (document.hidden) {
+            this.releaseAll();
+        }
+    };
+
+    setGlobalListening(on: boolean): void {
+        if (on === this.globalListening) {
+            return;
+        }
+        this.globalListening = on;
+        const method = on ? "addEventListener" : "removeEventListener";
+        window[method]("pointerup", this.onWindowPointerEnd);
+        window[method]("pointercancel", this.onWindowPointerEnd);
+        window[method]("blur", this.onWindowBlur);
+        document[method]("visibilitychange", this.onVisibilityChange);
+    }
+
+    fire(event: "press" | "release"): void {
+        Array.from(this.listeners[event].keys()).forEach((fn: HudEventHandler) => fn());
+    }
+
+    addSource(source: string | number): void {
+        if (this.pressSources.has(source)) {
+            return;
+        }
+        const wasPressed = this.pressSources.size > 0;
+        this.pressSources.add(source);
+        if (wasPressed) {
+            return;
+        }
+        this.setGlobalListening(true);
+        if (this.usesHold) {
+            this.element.classList.add(HUD_PRESSED_CLASS);
+        }
+        this.fire("press");
+    }
+
+    removeSource(source: string | number): void {
+        if (!this.pressSources.delete(source) || this.pressSources.size > 0) {
+            return;
+        }
+        this.finishPress();
+    }
+
+    releaseAll(): void {
+        if (this.pressSources.size === 0) {
+            return;
+        }
+        this.pressSources.clear();
+        this.finishPress();
+    }
+
+    finishPress(): void {
+        this.setGlobalListening(false);
+        this.element.classList.remove(HUD_PRESSED_CLASS);
+        this.fire("release");
+    }
+
+    dispose({ release = true }: { release?: boolean } = {}): void {
+        if (release) {
+            this.releaseAll();
+        } else {
+            this.pressSources.clear();
+        }
+        this.setGlobalListening(false);
+        this.holdCleanup.forEach(cleanup => cleanup());
+        this.holdCleanup = [];
         EVENTS.forEach(event => {
             Array.from(this.listeners[event].keys()).forEach((fn: HudEventHandler) =>
                 this.off(event, fn),
