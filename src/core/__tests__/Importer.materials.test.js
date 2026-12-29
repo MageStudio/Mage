@@ -106,6 +106,26 @@ describe("Importer material round trip for models", () => {
         });
     });
 
+    test("a model whose type was never chosen keeps other edited material values", async () => {
+        const saved = makeModel(makeMaterials());
+        saved.getMaterials().forEach(m => {
+            m.wireframe = true;
+            m.transparent = true;
+            m.visible = false;
+            m.side = THREE.DoubleSide;
+        });
+
+        const loaded = await saveAndLoad(saved, () => makeModel(makeMaterials()));
+
+        loaded.getMaterials().forEach(m => {
+            expect(m.type).toBe("MeshStandardMaterial");
+            expect(m.wireframe).toBe(true);
+            expect(m.transparent).toBe(true);
+            expect(m.visible).toBe(false);
+            expect(m.side).toBe(THREE.DoubleSide);
+        });
+    });
+
     test("a model with a changed opacity keeps its type and opacity", async () => {
         const saved = makeModel(makeMaterials());
         saved.setOpacity(0.5);

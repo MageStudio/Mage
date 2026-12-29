@@ -223,13 +223,32 @@ export class Importer {
         return revived;
     }
 
-    static restoreSavedColors(element: any, savedMaterials: any[]): void {
+    // Copies every saved value the live material also has (colour, opacity, wireframe, side...).
+    // The material type and anything the live material lacks stay as the file made them.
+    static restoreSavedMaterialValues(element: any, savedMaterials: any[]): void {
         const materials = element.getMaterials();
         materials.forEach((material, index) => {
-            const color = savedMaterials[index]?.color;
-            if (material.color && color && typeof color.r === "number") {
-                material.color.setRGB(color.r, color.g, color.b);
-            }
+            const saved = savedMaterials[index];
+            if (!saved) return;
+
+            Object.keys(saved).forEach(key => {
+                const value = saved[key];
+                const current = material[key];
+                if (key === "type" || current === undefined || current === null) return;
+
+                if (current.isColor) {
+                    if (value && typeof value.r === "number") {
+                        current.setRGB(value.r, value.g, value.b);
+                    }
+                } else if (current.isVector2) {
+                    if (value && typeof value.x === "number") {
+                        current.set(value.x, value.y);
+                    }
+                } else if (typeof current !== "object" && typeof value === typeof current) {
+                    material[key] = value;
+                }
+            });
+            material.needsUpdate = true;
         });
     }
 
@@ -262,8 +281,8 @@ export class Importer {
             element.isModel &&
             element.isModel()
         ) {
-            // The file's materials stay, but colour edits (setColor) live only in the saved data.
-            Importer.restoreSavedColors(element, elementData.materials);
+            // The file's materials stay, but edits (setColor, wireframe...) live only in the saved data.
+            Importer.restoreSavedMaterialValues(element, elementData.materials);
         }
 
         // setting textures
