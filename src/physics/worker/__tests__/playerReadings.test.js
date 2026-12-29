@@ -20,6 +20,10 @@ jest.mock("../world", () => ({
                     const y = from.y();
                     if (startSide * endSide > 0 || startSide <= 0) return;
                     if (y < (wall.yMin ?? -Infinity) || y > (wall.yMax ?? Infinity)) return;
+                    // The face ends at zMin / zMax, across a push along +x.
+                    const t = startSide / (startSide - endSide);
+                    const z = from.z() + t * (to.z() - from.z());
+                    if (z < (wall.zMin ?? -Infinity) || z > (wall.zMax ?? Infinity)) return;
                     callback.hit = {
                         normal: [nx, 0, nz],
                         fraction: startSide / (startSide - endSide),
@@ -314,9 +318,34 @@ describe("player stopAtWalls", () => {
         expect(body.vel[0]).toBeCloseTo(2.7);
     });
 
-    it("S5: finds a platform thinner than the ray spacing and a corner off the centre line", () => {
+    it("S5: finds a platform thinner than the ray spacing", () => {
         world.wall = ahead(0.45, { yMin: 0.1, yMax: 0.3 });
         expect(run({ stopAtWalls: true }, [])[0]).toBeCloseTo(2.7);
+    });
+
+    it("S5: finds a box corner off the centre line, as a flat wall", () => {
+        // The face starts 5 cm to the side of the player's axis.
+        world.wall = ahead(0.45, { zMin: 0.05 });
+        expect(run({ stopAtWalls: true }, [])[0]).toBeCloseTo(2.7);
+    });
+
+    it("S5: slides past a box whose corner the capsule only grazes", () => {
+        // The face starts 1 cm inside the capsule's edge (z = 0.39 against a radius of 0.4):
+        // only the outermost ray hits it, and the round capsule meets that corner sideways.
+        world.wall = ahead(0.45, { zMin: 0.39 });
+        const vel = run({ stopAtWalls: true }, []);
+        expect(vel[0]).toBeCloseTo(5);
+    });
+
+    it("S5: does not stop the player at a low step, by contact or by ray", () => {
+        // A contact 10 cm above the feet (the capsule's feet are 0.9 below its centre).
+        const low = run({ stopAtWalls: true }, [
+            contact({ normal: WALL_ON_PLUS_X, point: [0.3, -0.8, 0] }),
+        ]);
+        expect(low[0]).toBeCloseTo(5);
+        // A step 20 cm high is only seen by the rays at the feet.
+        world.wall = ahead(0.4, { yMin: -0.9, yMax: -0.7 });
+        expect(run({ stopAtWalls: true }, [])[0]).toBeCloseTo(5);
     });
 
     it("S5: ignores a ghost collider and the player itself", () => {

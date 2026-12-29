@@ -88,6 +88,7 @@ const readContacts = (body: any, uuid: string): PlayerContacts => {
     const ammoDispatcher = world.getDynamicsWorld().getDispatcher();
     const numManifolds = ammoDispatcher.getNumManifolds();
     const centre = body.getWorldTransform().getOrigin();
+    const feetY = centre.y() - (body._halfHeight ?? 0.9);
 
     for (let i = 0; i < numManifolds; i++) {
         const manifold = ammoDispatcher.getManifoldByIndexInternal(i);
@@ -115,7 +116,7 @@ const readContacts = (body: any, uuid: string): PlayerContacts => {
             const ny = normal.y() * sign;
             if (ny > GROUND_NORMAL_Y) {
                 contacts.ground = true;
-            } else if (ny > -GROUND_NORMAL_Y) {
+            } else if (ny > -GROUND_NORMAL_Y && onPlayer.y() - feetY > STEP_HEIGHT) {
                 const nx = normal.x() * sign;
                 const nz = normal.z() * sign;
                 const len = Math.sqrt(nx * nx + nz * nz);
@@ -143,21 +144,46 @@ const removeIntoWalls = (vx: number, vz: number, walls: PlayerContacts["walls"])
 const WALL_SKIN = 0.005;
 // Spacing of the look-ahead rays; a platform thinner than this can fall between two rays.
 const RAY_SPACING = 0.15;
+// A low edge is a step the capsule's rounded bottom rides over, not a wall: contacts and rays
+// below this height above the feet are left alone.
+const STEP_HEIGHT = 0.25;
 // A wall met at a flatter angle than this (cosine to its normal) is not looked for ahead.
 const MIN_APPROACH_COSINE = 0.25;
+
+interface RayHit {
+    // Position of the ray across the direction of travel, relative to the capsule axis.
+    lateral: number;
+    // Half-width of the capsule at the ray's height.
+    width: number;
+    // Horizontal unit normal, pointing from the wall to the player.
+    nx: number;
+    nz: number;
+    // Distance from the capsule axis to the wall's plane, along the normal.
+    planeDistance: number;
+    // The hit point, relative to the capsule axis: along the direction of travel and across it.
+    along: number;
+}
 
 // Looks ahead along the sideways velocity for walls. Touching a wall at speed lets friction eat
 // the fall in the very step of the impact, so the speed towards a wall is limited to what closes
 // the gap by the end of the step. A grid of rays covers the capsule's height and width, so thin
-// platforms and box corners off the centre line are found. They start inside the capsule,
-// because Bullet misses a wall when a ray starts within the shape margin (about 4 cm) of it, and
-// it finds nothing of the capsule itself from there.
+// platforms and box corners off the centre line are found. The rays start inside the capsule
+// (the outermost ones at its edge), because Bullet misses a wall when a ray starts within the
+// shape margin (about 4 cm) of it, and it finds nothing of the capsule itself from there.
+//
+// A hit only says there is a surface at that point. It is treated as a flat wall (the capsule's
+// round cross-section against the plane) only when other rays of the same row confirm the plane
+// reaches the point where the capsule would touch it. Otherwise (the edge ray of a box that the
+// capsule only grazes, a seam between tiles) the hit is a single point, and the capsule's round
+// section meets it at a sideways angle, so little of the speed is taken.
 const limitApproach = (body: any, uuid: string, vx: number, vz: number, dt: number) => {
     const speed = Math.sqrt(vx * vx + vz * vz);
     if (speed === 0) return { vx, vz };
 
-    // Bullet moves in fixed steps, whatever the length of this tick.
-    const step = Math.max(dt > 0 ? dt : 0, world.fixedTimeStep || 0) || 1 / 60;
+    // Bullet moves in fixed steps, whatever the length of this tick: a tick of dt runs the
+    // whole steps that fit plus possibly one more.
+    const fixed = world.fixedTimeStep || 0;
+    const step = (fixed > 0 ? (Math.floor((dt > 0 ? dt : 0) / fixed) + 1) * fixed : dt) || 1 / 60;
     const radius = body._radius ?? 0.4;
     const halfHeight = body._halfHeight ?? 0.9;
     const halfCylinder = Math.max(halfHeight - radius, 0);
@@ -185,11 +211,15 @@ const limitApproach = (body: any, uuid: string, vx: number, vz: number, dt: numb
         // Half-width of the capsule at this height: the radius along the cylinder, narrower
         // over the caps.
         const overCap = Math.max(Math.abs(dy) - halfCylinder, 0);
-        const widthAtHeight = Math.sqrt(Math.max(radius * radius - overCap * overCap, 0));
-        if (widthAtHeight <= 0) continue;
+        const width = Math.sqrt(Math.max(radius * radius - overCap * overCap, 0));
+        if (width <= 0) continue;
+        // Steps are not walls.
+        if (dy + halfHeight <= STEP_HEIGHT) continue;
+
+        const hits: RayHit[] = [];
 
         for (let l = 0; l < lateralCount; l++) {
-            const lateral = -widthAtHeight + (2 * widthAtHeight * l) / (lateralCount - 1 || 1);
+            const lateral = -width + (2 * width * l) / (lateralCount - 1 || 1);
             const originX = cx + dirX * start + perpX * lateral;
             const originZ = cz + dirZ * start + perpZ * lateral;
 
@@ -204,30 +234,26 @@ const limitApproach = (body: any, uuid: string, vx: number, vz: number, dt: numb
                     callback.get_m_collisionObject(),
                     Ammo.btRigidBody,
                 );
-                const hit = callback.get_m_hitNormalWorld();
-                const len = Math.sqrt(hit.x() * hit.x() + hit.z() * hit.z());
+                const normal = callback.get_m_hitNormalWorld();
+                const len = Math.sqrt(normal.x() * normal.x() + normal.z() * normal.z());
 
                 if (hitObject.uuid && hitObject.uuid !== uuid && len > 0) {
-                    // Horizontal normal pointing from the wall to the player.
-                    const nx = hit.x() / len;
-                    const nz = hit.z() / len;
-                    const away = nx * dirX + nz * dirZ;
+                    const nx = normal.x() / len;
+                    const nz = normal.z() / len;
+                    const travelled = callback.get_m_closestHitFraction() * reach;
+                    const hitX = originX + dirX * travelled;
+                    const hitZ = originZ + dirZ * travelled;
 
-                    if (Math.abs(hit.y()) < GROUND_NORMAL_Y && away < 0) {
-                        const distance = callback.get_m_closestHitFraction() * reach;
-                        // The point on the wall that the ray found, and how far the capsule is
-                        // from the wall's plane, along its normal.
-                        const hitX = originX + dirX * distance;
-                        const hitZ = originZ + dirZ * distance;
-                        const fromPlane = nx * (cx - hitX) + nz * (cz - hitZ);
-                        const gap = fromPlane - widthAtHeight;
-                        // Speed towards the wall, and the most that closes the gap this step.
-                        const into = -(vx * nx + vz * nz);
-                        const allowed = Math.max(gap - WALL_SKIN, 0) / step;
-                        if (into > allowed) {
-                            vx += (into - allowed) * nx;
-                            vz += (into - allowed) * nz;
-                        }
+                    // A wall: nearly vertical, and facing the player.
+                    if (Math.abs(normal.y()) < GROUND_NORMAL_Y && nx * dirX + nz * dirZ < 0) {
+                        hits.push({
+                            lateral,
+                            width,
+                            nx,
+                            nz,
+                            planeDistance: nx * (cx - hitX) + nz * (cz - hitZ),
+                            along: (hitX - cx) * dirX + (hitZ - cz) * dirZ,
+                        });
                     }
                 }
             }
@@ -236,6 +262,49 @@ const limitApproach = (body: any, uuid: string, vx: number, vz: number, dt: numb
             Ammo.destroy(from);
             Ammo.destroy(to);
         }
+
+        hits.forEach(hit => {
+            // Where the capsule's round section would touch the hit's plane, across the
+            // direction of travel; the plane is a wall only if the row has a hit on it there.
+            const touchLateral = -hit.width * (hit.nx * perpX + hit.nz * perpZ);
+            const planeConfirmed = hits.some(
+                other =>
+                    Math.abs(other.lateral - touchLateral) <= RAY_SPACING &&
+                    other.nx * hit.nx + other.nz * hit.nz > 0.98 &&
+                    Math.abs(other.planeDistance - hit.planeDistance) < 0.02,
+            );
+
+            let normalX = hit.nx;
+            let normalZ = hit.nz;
+            let gap = hit.planeDistance - hit.width;
+
+            if (!planeConfirmed) {
+                // A single point: the capsule's round section reaches it after travelling
+                // `along - sqrt(width^2 - lateral^2)`, with the contact normal from the point
+                // to the capsule axis at that moment.
+                const forward = Math.max(
+                    hit.along - Math.sqrt(Math.max(hit.width ** 2 - hit.lateral ** 2, 0)),
+                    0,
+                );
+                const pointX = hit.lateral * perpX + hit.along * dirX;
+                const pointZ = hit.lateral * perpZ + hit.along * dirZ;
+                const awayX = dirX * forward - pointX;
+                const awayZ = dirZ * forward - pointZ;
+                const awayLen = Math.sqrt(awayX * awayX + awayZ * awayZ);
+                if (awayLen === 0) return;
+                normalX = awayX / awayLen;
+                normalZ = awayZ / awayLen;
+                gap = forward * Math.max(-(normalX * dirX + normalZ * dirZ), 0);
+            }
+
+            // Speed towards the wall, and the most that closes the gap this step.
+            const into = -(vx * normalX + vz * normalZ);
+            const allowed = Math.max(gap - WALL_SKIN, 0) / step;
+            if (into > allowed) {
+                vx += (into - allowed) * normalX;
+                vz += (into - allowed) * normalZ;
+            }
+        });
     }
 
     return { vx, vz };

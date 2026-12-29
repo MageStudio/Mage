@@ -222,6 +222,18 @@ const SIDE_CASES = [
             ],
         },
     ],
+    [
+        // The box edge is at z = 0.39, so it overlaps the 0.4 radius by 1 cm: the capsule only
+        // grazes its corner and must slide past, not stop at the front face.
+        "grazed box corner (1 cm overlap), passes it",
+        {
+            wall: [
+                [1.4, 100, 0.69],
+                [1, 40, 0.6],
+            ],
+            passX: 1.9,
+        },
+    ],
     ["ticks of 1/120 with a fixed step of 1/60", { dt: 1 / 120, fixed: 1 / 60, startX: 0.33 }],
     ["ticks of 1/144 with a fixed step of 1/60", { dt: 1 / 144, fixed: 1 / 60, startX: 0.29 }],
 ];
@@ -253,7 +265,26 @@ const sideFall = (
     let message;
     const frames = Math.round(0.5 / dt);
     for (let i = 0; i < frames; i++) message = frame();
-    return start - feetOf(message);
+    return { fell: start - feetOf(message), x: message.position.x };
+};
+
+// Walking along the floor into a low step: how far the player gets in 1 s.
+const walkIntoStep = (stepHeight, stopAtWalls) => {
+    initWorld();
+    FLOOR();
+    box("step", [2.5, stepHeight / 2, 0], [1, stepHeight, 6]);
+    player(
+        { x: 0, y: 1, z: 0 },
+        {
+            movement: { forward: true },
+            cameraDirection: { x: 1, y: 0, z: 0 },
+            speed: 5,
+            stopAtWalls,
+        },
+    );
+    let message;
+    for (let i = 0; i < 60; i++) message = frame();
+    return message.position.x;
 };
 
 const wallChecks = () => {
@@ -380,13 +411,25 @@ ammoFactory().then(Ammo => {
 
     SIDE_CASES.forEach(([name, options]) => {
         // The control: a player free of walls, falling for the same time.
-        const free = sideFall(options, "free");
+        const free = sideFall(options, "free").fell;
         const stopped = sideFall(options, "stop");
-        const held = sideFall(options, "held");
+        const held = sideFall(options, "held").fell;
+        const passed = options.passX === undefined || stopped.x > options.passX;
         results.push([
             `stopAtWalls, ${name}: falls like a player with no wall (5%)`,
-            Math.abs(stopped - free) / free < 0.05,
-            `free ${free.toFixed(3)}, stopAtWalls ${stopped.toFixed(3)}, without ${held.toFixed(3)}`,
+            Math.abs(stopped.fell - free) / free < 0.05 && passed,
+            `free ${free.toFixed(3)}, stopAtWalls ${stopped.fell.toFixed(3)}, without ${held.toFixed(3)}, ` +
+                `x ${stopped.x.toFixed(2)}`,
+        ]);
+    });
+
+    [0.15, 0.2].forEach(height => {
+        const withStop = walkIntoStep(height, true);
+        const without = walkIntoStep(height, false);
+        results.push([
+            `stopAtWalls does not block a ${height} m step more than plain movement`,
+            withStop > without - 0.1,
+            `x after 1 s: stopAtWalls ${withStop.toFixed(2)}, without ${without.toFixed(2)}`,
         ]);
     });
 
