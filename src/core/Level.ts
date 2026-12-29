@@ -133,6 +133,7 @@ export class Level extends EventDispatcher {
         // This ensures gizmos are always visible regardless of sky, post-processing,
         // or the sortObjects=false setting used when shadows are enabled.
         Scene.renderGizmoLayer();
+        Scene.endCameraShake();
 
         if (!this.__paused) {
             Particles.update(dt);
