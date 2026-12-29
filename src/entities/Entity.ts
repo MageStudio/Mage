@@ -965,7 +965,7 @@ export default class Entity extends EventDispatcher {
 
     setData(key: string, value: any): void {
         if (this.getBody().userData) {
-            if (key && value) {
+            if (key && value !== undefined) {
                 this.getBody().userData[key] = value;
             } else {
                 console.log(KEY_VALUE_IS_MISSING);
