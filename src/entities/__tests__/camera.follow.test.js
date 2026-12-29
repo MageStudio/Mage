@@ -203,6 +203,17 @@ describe("Camera follow", () => {
         expect(warn.mock.calls.length).toBeLessThanOrEqual(1);
     });
 
+    test("S6: a target that doesn't resolve holds the pose, even with new settings", () => {
+        follow(makeTarget("Hero"));
+        frames(1);
+        const before = pose(camera);
+
+        camera.setFollow({ target: { uuid: "gone", name: "Gone" }, offset: null });
+        frames(3);
+
+        pose(camera).forEach((value, i) => expect(value).toBeCloseTo(before[i]));
+    });
+
     test.each([
         ["stopFollowing", () => camera.stopFollowing()],
         ["setFollowTarget(null)", () => camera.setFollowTarget(null)],

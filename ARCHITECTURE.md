@@ -88,10 +88,10 @@ a single ES module.
    `EventDispatcher`, and `Scene` listens for `PHYSICS_EVENTS.UPDATE` to move bodies.
 8. `GameRunner.pause()` sets a paused flag on `GameRunner` and the level (`Level.render` keeps
    drawing but skips updates, controls and assets, and passes 0 to the camera follow so it
-   holds), posts `physics:pause` through `Physics.pause()`, pauses tweens, suspends audio and input, then calls `onPause` on the level
-   and `Universe`; `resume()` reverses it. `GameRunner.restart()` defers (`setTimeout 0`) a
-   dispose of the current level and a `start` of the same path and options, and concurrent calls
-   share one promise.
+   holds), posts `physics:pause` through `Physics.pause()`, pauses tweens, suspends audio and
+   input, then calls `onPause` on the level and `Universe`; `resume()` reverses it.
+   `GameRunner.restart()` defers (`setTimeout 0`) a dispose of the current level and a `start` of
+   the same path and options, and concurrent calls share one promise.
 9. The state level boundary: `Router.start` calls `State._start(Config.state(null))` once, after
    `Config.setConfig` and before the first `startLevel`, which sets the history limit and runs the
    optional restore (`persist.slot`). `GameRunner.createNewLevel` calls `State._beginLevel()` right

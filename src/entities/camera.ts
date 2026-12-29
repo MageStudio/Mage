@@ -45,6 +45,8 @@ export default class Camera extends Entity {
     declare helper: CameraHelper | null;
     declare follow: FollowSettings | null;
     declare followState: FollowState | null;
+    // last view applied, held while the target is lost
+    declare followPose: FollowPose | null;
     // uuid the follow state was last advanced for
     declare followedUuid: string | null;
     // uuid of the lost target already warned about
@@ -79,6 +81,7 @@ export default class Camera extends Entity {
 
         this.follow = null;
         this.followState = null;
+        this.followPose = null;
         this.followedUuid = null;
         this.lostTargetUuid = null;
     }
@@ -245,6 +248,7 @@ export default class Camera extends Entity {
     // Forgets the eased position: the next followed frame starts at the follow view again.
     resetFollow(): void {
         this.followState = null;
+        this.followPose = null;
         this.followedUuid = null;
     }
 
@@ -256,17 +260,18 @@ export default class Camera extends Entity {
 
         if (target) {
             this.advanceFollowState(target, dt);
-        } else if (!this.followState) {
+            this.followPose = getFollowPose(this.followState.focus, this.follow, {
+                fov: this.getFov(),
+                aspect: this.getBody().aspect,
+            });
+        } else if (!this.followPose) {
             // Not there yet: while a level loads, the camera is created before its target.
             return;
         } else {
             this.warnLostTarget();
         }
 
-        const { position, lookAt } = getFollowPose(this.followState.focus, this.follow, {
-            fov: this.getFov(),
-            aspect: this.getBody().aspect,
-        });
+        const { position, lookAt } = this.followPose;
         const { parent } = this.getBody();
         if (parent) {
             parent.updateWorldMatrix(true, false);
