@@ -26,6 +26,8 @@ EventDispatcher
 Explosion
 Exporter
 FEATURES
+FOLLOW_DEFAULTS
+FOLLOW_LIMITS
 Features
 Fire
 Fountain
@@ -88,6 +90,7 @@ constants
 createElement
 easing
 functions
+getFollowOffset
 hitboxUtils
 inferno
 map
