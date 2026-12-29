@@ -201,6 +201,7 @@ const fallBeside = state => {
 
 // S5 on awkward walls: how far a player falls in 0.5 s beside `wall` (a box spec, or none),
 // pushing along `direction` (a unit vector in x/z) with or without stopAtWalls.
+const FALL_TOLERANCE = 0.05;
 const SIDE_CASES = [
     ["45 degree push", { direction: [Math.SQRT1_2, Math.SQRT1_2] }],
     ["60 degree push", { direction: [0.5, Math.sqrt(0.75)] }],
@@ -222,19 +223,18 @@ const SIDE_CASES = [
             ],
         },
     ],
-    [
-        // The face starts 5 cm to the side of the axis, so the round capsule meets its corner
-        // nearly head-on and slides round it: it passes, with a little friction at the corner.
-        "box corner 5 cm off the axis, slides past it",
+    // Box corners beside the axis: the round capsule meets the corner at an angle and must slide
+    // past it, not stop at the front face.
+    ...[0.02, 0.03, 0.05, 0.08, 0.12, 0.2, 0.24, 0.32, 0.36].map(edge => [
+        `box corner off the axis (edge at z = ${edge}), slides past it`,
         {
             wall: [
-                [1.4, 100, 0.35],
+                [1.4, 100, edge + 0.3],
                 [1, 40, 0.6],
             ],
             passX: 1.9,
-            tolerance: 0.1,
         },
-    ],
+    ]),
     [
         "box corner 0.12 m into the capsule (edge at z = 0.28)",
         {
@@ -253,6 +253,20 @@ const SIDE_CASES = [
             ],
         },
     ],
+    ...[
+        [[0.5, 0.5], 0.06],
+        [[1.2, 2], 0.49],
+    ].map(([size, edge]) => [
+        `player ${size[0]} m wide and ${size[1]} m tall at a box corner (edge at z = ${edge})`,
+        {
+            size,
+            wall: [
+                [1.4, 96.4, edge + 0.3],
+                [1, 10, 0.6],
+            ],
+            passX: 1.5,
+        },
+    ]),
     ["player 0.5 m wide and 0.5 m tall", { size: [0.5, 0.5], startX: 0.3 }],
     [
         // The box edge is at z = 0.39, so it overlaps the 0.4 radius by 1 cm: the capsule only
@@ -433,8 +447,8 @@ ammoFactory().then(Ammo => {
 
     const wall = wallChecks();
     results.push([
-        "stopAtWalls: falls like a player with no wall (5%), not grounded, can move away",
-        Math.abs(wall.stopped - wall.free) / wall.free < 0.05 &&
+        `stopAtWalls: falls like a player with no wall (${FALL_TOLERANCE * 100}%), not grounded, can move away`,
+        Math.abs(wall.stopped - wall.free) / wall.free < FALL_TOLERANCE &&
             wall.groundedAtWall === false &&
             wall.held < wall.free * 0.5 &&
             wall.awayVx < -4.5,
@@ -449,10 +463,10 @@ ammoFactory().then(Ammo => {
         const held = sideFall(options, "held").fell;
         const passed = options.passX === undefined || stopped.x > options.passX;
         results.push([
-            `stopAtWalls, ${name}: falls like a player with no wall (5%)`,
-            Math.abs(stopped.fell - free) / free < (options.tolerance ?? 0.05) && passed,
-            `free ${free.toFixed(3)}, stopAtWalls ${stopped.fell.toFixed(3)}, without ${held.toFixed(3)}, ` +
-                `x ${stopped.x.toFixed(2)}`,
+            `stopAtWalls, ${name}: falls like a player with no wall (${FALL_TOLERANCE * 100}%)`,
+            Math.abs(stopped.fell - free) / free < FALL_TOLERANCE && passed,
+            `free ${free.toFixed(3)}, stopAtWalls ${stopped.fell.toFixed(3)} ` +
+                `(${(((stopped.fell - free) / free) * 100).toFixed(1)}%), without ${held.toFixed(3)}, x ${stopped.x.toFixed(2)}`,
         ]);
     });
 

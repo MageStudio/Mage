@@ -346,6 +346,15 @@ describe("player stopAtWalls", () => {
         expect(vel[0]).toBeLessThan(3.5);
     });
 
+    it("S5: still sees a corner whose face is nearly level with the axis", () => {
+        // Rounding the corner: the face is only 0.18 m ahead of the axis, and the capsule is
+        // about to touch its edge from the side. Pushing on at full speed would hit it.
+        world.wall = ahead(0.18, { zMin: 0.36 });
+        const vel = run({ stopAtWalls: true }, []);
+        expect(vel[0]).toBeLessThan(4.5);
+        expect(vel[2]).toBeLessThan(-1);
+    });
+
     it("S5: slides past a box whose corner the capsule only grazes", () => {
         // The face starts 1 cm inside the capsule's edge (z = 0.39 against a radius of 0.4):
         // only the outermost ray hits it, and the round capsule meets that corner sideways.

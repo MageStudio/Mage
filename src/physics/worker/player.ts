@@ -173,9 +173,9 @@ const EDGE_BISECTIONS = 4;
 // Looks ahead along the sideways velocity for walls. Touching a wall at speed lets friction eat
 // the fall in the very step of the impact, so the speed towards a wall is limited to what closes
 // the gap by the end of the step. A grid of rays covers the capsule's height and width, so thin
-// platforms and box corners off the centre line are found. The rays start inside the capsule
-// (the outermost ones at its edge), because Bullet misses a wall when a ray starts within the
-// shape margin (about 4 cm) of it, and it finds nothing of the capsule itself from there.
+// platforms and box corners off the centre line are found. The rays start level with
+// the capsule's axis: any farther ahead and they start past the face of a box while the capsule is
+// still rounding its corner; any farther back and the outer ones hit the capsule itself.
 //
 // Neighbouring hits on one plane make a face. Where a face ends next to a miss, the end is found
 // by halving the gap between the two rays. The face is a flat wall (the capsule's round
@@ -199,7 +199,6 @@ const limitApproach = (body: any, uuid: string, vx: number, vz: number, dt: numb
     // Sideways, perpendicular to the direction of travel.
     const perpX = -dirZ;
     const perpZ = dirX;
-    const start = radius * 0.5;
     // How far from the capsule a wall can be and still be reached in the next two steps; an
     // oblique wall is farther along the ray for the same gap.
     const maxGap = speed * step * 2 + 0.05;
@@ -215,8 +214,8 @@ const limitApproach = (body: any, uuid: string, vx: number, vz: number, dt: numb
 
     // One ray at a height and across-position; the wall it hits, or null.
     const cast = (dy: number, width: number, lateral: number): RayHit | null => {
-        const originX = cx + dirX * start + perpX * lateral;
-        const originZ = cz + dirZ * start + perpZ * lateral;
+        const originX = cx + perpX * lateral;
+        const originZ = cz + perpZ * lateral;
         const from = new Ammo.btVector3(originX, cy + dy, originZ);
         const to = new Ammo.btVector3(originX + dirX * reach, cy + dy, originZ + dirZ * reach);
         const callback = new Ammo.ClosestRayResultCallback(from, to);
