@@ -63,11 +63,80 @@ export const addPlayer = data => {
     world.addElement({ uuid, body, type: TYPES.PLAYER, state: DEFAULT_RIGIDBODY_STATE });
 };
 
+// A contact counts when the surfaces are this close (Bullet keeps contacts up to its breaking
+// threshold, 0.02, away).
+const CONTACT_DISTANCE = 0.02;
+// A normal pointing up by more than this is ground; a flatter one (but not a ceiling) is a wall.
+const GROUND_NORMAL_Y = 0.5;
+
+interface PlayerContacts {
+    ground: boolean;
+    // Horizontal unit normals, pointing from the wall to the player.
+    walls: { x: number; z: number }[];
+}
+
+// Reads the dispatcher's contact manifolds that include the player body. The normal Bullet
+// reports points from body B to body A, so it is flipped when the player is B.
+const readContacts = (uuid: string): PlayerContacts => {
+    const contacts: PlayerContacts = { ground: false, walls: [] };
+    const ammoDispatcher = world.getDynamicsWorld().getDispatcher();
+    const numManifolds = ammoDispatcher.getNumManifolds();
+
+    for (let i = 0; i < numManifolds; i++) {
+        const manifold = ammoDispatcher.getManifoldByIndexInternal(i);
+        const playerIsA = Ammo.castObject(manifold.getBody0(), Ammo.btRigidBody).uuid === uuid;
+        const playerIsB =
+            !playerIsA && Ammo.castObject(manifold.getBody1(), Ammo.btRigidBody).uuid === uuid;
+        if (!playerIsA && !playerIsB) continue;
+
+        const sign = playerIsA ? 1 : -1;
+        const numContacts = manifold.getNumContacts();
+        for (let j = 0; j < numContacts; j++) {
+            const point = manifold.getContactPoint(j);
+            if (point.getDistance() > CONTACT_DISTANCE) continue;
+
+            const normal = point.get_m_normalWorldOnB();
+            const ny = normal.y() * sign;
+            if (ny > GROUND_NORMAL_Y) {
+                contacts.ground = true;
+            } else if (ny > -GROUND_NORMAL_Y) {
+                const nx = normal.x() * sign;
+                const nz = normal.z() * sign;
+                const len = Math.sqrt(nx * nx + nz * nz);
+                if (len > 0) contacts.walls.push({ x: nx / len, z: nz / len });
+            }
+        }
+    }
+
+    return contacts;
+};
+
+// Removes, from a sideways velocity, the part that goes into each wall.
+const removeIntoWalls = (vx: number, vz: number, walls: PlayerContacts["walls"]) => {
+    walls.forEach(wall => {
+        const into = vx * wall.x + vz * wall.z;
+        if (into < 0) {
+            vx -= into * wall.x;
+            vz -= into * wall.z;
+        }
+    });
+    return { vx, vz };
+};
+
 export const handlePlayerUpdate = (
     { body, uuid, state = DEFAULT_RIGIDBODY_STATE }: { body: any; uuid: string; state?: any },
     dt: number,
 ) => {
-    const { movement, cameraDirection, jump, jumpSpeed, speed: moveSpeed } = state;
+    const {
+        movement,
+        cameraDirection,
+        jump,
+        jumpSpeed,
+        speed: moveSpeed,
+        stopAtWalls,
+        jumpSetsVelocity,
+        jumpCut,
+    } = state;
 
     const motionState = body.getMotionState();
     if (!motionState) return;
@@ -91,13 +160,45 @@ export const handlePlayerUpdate = (
 
     const characterSpeed = moveSpeed || 5;
 
-    // Jump — apply a one-time impulse, then clear the flag so it doesn't repeat
+    // What the player touches, as left by the last physics step.
+    const contacts = readContacts(uuid);
+    let jumped = false;
+
+    // Jump — apply a one-time impulse (or set the vertical speed), then clear the flag so it
+    // doesn't repeat
     if (jump && jumpSpeed) {
-        const mass = body._mass || 80;
-        const impulse = new Ammo.btVector3(0, jumpSpeed * mass, 0);
-        body.applyCentralImpulse(impulse);
-        Ammo.destroy(impulse);
+        if (jumpSetsVelocity) {
+            const current = body.getLinearVelocity();
+            const jumpVel = new Ammo.btVector3(current.x(), jumpSpeed, current.z());
+            body.setLinearVelocity(jumpVel);
+            Ammo.destroy(jumpVel);
+        } else {
+            const mass = body._mass || 80;
+            const impulse = new Ammo.btVector3(0, jumpSpeed * mass, 0);
+            body.applyCentralImpulse(impulse);
+            Ammo.destroy(impulse);
+        }
         state.jump = false;
+        jumped = true;
+    }
+
+    // Short hop — cut a rising speed once, after the jump of the same tick
+    if (jumpCut) {
+        const current = body.getLinearVelocity();
+        if (current.y() > jumpCut.above) {
+            const cutVel = new Ammo.btVector3(current.x(), current.y() * jumpCut.factor, current.z());
+            body.setLinearVelocity(cutVel);
+            Ammo.destroy(cutVel);
+        }
+        state.jumpCut = undefined;
+    }
+
+    // After a jump the contacts of the last step can still be there (a short tick may run no
+    // sub-step), so the player is not grounded until it has left the ground.
+    if (jumped) {
+        body._leaving = true;
+    } else if (!contacts.ground) {
+        body._leaving = false;
     }
 
     const isMoving =
@@ -136,7 +237,10 @@ export const handlePlayerUpdate = (
         }
 
         // Set horizontal velocity directly for responsive movement
-        const newVel = new Ammo.btVector3(moveX * characterSpeed, currentY, moveZ * characterSpeed);
+        let vx = moveX * characterSpeed;
+        let vz = moveZ * characterSpeed;
+        if (stopAtWalls) ({ vx, vz } = removeIntoWalls(vx, vz, contacts.walls));
+        const newVel = new Ammo.btVector3(vx, currentY, vz);
         body.setLinearVelocity(newVel);
         Ammo.destroy(newVel);
     } else {
@@ -146,7 +250,10 @@ export const handlePlayerUpdate = (
         const vx = linearVelocity.x();
         const vz = linearVelocity.z();
         if (Math.abs(vx) > 0.01 || Math.abs(vz) > 0.01) {
-            const newVel = new Ammo.btVector3(vx * 0.85, currentY, vz * 0.85);
+            let dx = vx * 0.85;
+            let dz = vz * 0.85;
+            if (stopAtWalls) ({ vx: dx, vz: dz } = removeIntoWalls(dx, dz, contacts.walls));
+            const newVel = new Ammo.btVector3(dx, currentY, dz);
             body.setLinearVelocity(newVel);
             Ammo.destroy(newVel);
         }
@@ -159,7 +266,9 @@ export const handlePlayerUpdate = (
     const finalTransform = body.getWorldTransform();
     const origin = finalTransform.getOrigin();
     const rotation = finalTransform.getRotation();
-    const grounded = Math.abs(currentY) < 0.5;
+    const grounded = contacts.ground && !body._leaving;
+    const after = body.getLinearVelocity();
+    const velocity = { x: after.x(), y: after.y(), z: after.z() };
 
     // The physics capsule is offset upward so its bottom aligns with the
     // character's feet.  Subtract the offset before sending the position
@@ -172,6 +281,9 @@ export const handlePlayerUpdate = (
         origin.y() - off.y,
         origin.z() - off.z,
     );
-    dispatcher.sendBodyUpdate(uuid, adjustedOrigin, rotation, dt, { grounded });
+    dispatcher.sendBodyUpdate(uuid, adjustedOrigin, rotation, dt, {
+        grounded,
+        linearVelocity: velocity,
+    });
     Ammo.destroy(adjustedOrigin);
 };
