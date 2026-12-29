@@ -28,8 +28,11 @@ a single ES module.
   `src/physics/constants.ts`, `src/physics/utils.ts`, `src/physics/hitbox.ts`: collider constants
   and helpers.
 - `src/physics/worker/index.ts`: message switch running inside the worker. Also
-  `src/physics/worker/world.ts`, `elements.ts`, `vehicles.ts`, `player.ts`, `effects.ts` and
-  `src/physics/worker/lib/` in the same folder.
+  `src/physics/worker/world.ts`, `elements.ts`, `vehicles.ts`, `player.ts`, `effects.ts`,
+  `triggers.ts` and `src/physics/worker/lib/` in the same folder. `triggers.ts` holds trigger areas:
+  they live outside the dynamics world (never added to it, so no manifolds, no response, no
+  `ELEMENT.COLLISION`), and once per tick `World.calculateTriggers` runs `contactTest` per trigger and
+  sends `ELEMENT.TRIGGER.ENTER` / `LEAVE` for the difference. With no trigger it runs no test.
 - `src/runner/GameRunner.ts` and `src/router/Router.ts`: level registry, lifecycle and
   hash-based routing.
 - `src/state/`: `mage.state`, the game state store. `index.ts` is the `State` singleton (immutable
@@ -52,7 +55,7 @@ a single ES module.
 - `src/env.ts`: reads engine settings such as `MAGE_ASSETS_BASE_URL` from the host page.
 - `config/index.js` and `config/rollup.main.js`: rollup configuration; the build output goes
   to the gitignored `dist/mage.js`.
-- `scripts/verify-compound-colliders.js`, `scripts/verify-hull-colliders.js` and `scripts/verify-player-collider.js`: collider checks.
+- `scripts/verify-compound-colliders.js`, `scripts/verify-hull-colliders.js`, `scripts/verify-player-collider.js` and `scripts/verify-triggers.js`: collider and trigger checks on the real Ammo build (`npm run verify:physics`).
 - `__mocks__/`, `jest.config.js`, `babel.config.js`, `eslint.config.js`: tooling. `tsconfig.json`
   (typecheck, `npm run typecheck`) and `tsconfig.build.json` (declaration output to the gitignored `dist/types`,
   run by `npm run build` after rollup; `scripts/copy-declarations.js` copies hand-written sibling

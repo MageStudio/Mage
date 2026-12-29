@@ -33,7 +33,7 @@
         "test": "jest",
         "test:watch": "jest --watch",
         "test:coverage": "jest --coverage",
-        "verify:physics": "node scripts/verify-compound-colliders.js && node scripts/verify-hull-colliders.js && node scripts/verify-player-collider.js",
+        "verify:physics": "node scripts/verify-compound-colliders.js && node scripts/verify-hull-colliders.js && node scripts/verify-player-collider.js && node scripts/verify-triggers.js",
         "typecheck": "tsc --noEmit",
         "lint": "eslint src",
         "lint:fix": "eslint src --fix"
