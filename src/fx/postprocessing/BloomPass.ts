@@ -34,6 +34,8 @@ export default class BloomPass extends Pass {
     declare convolutionUniforms: { [uniform: string]: any };
     declare materialConvolution: ShaderMaterial;
     declare fsQuad: FullScreenQuad;
+    declare screenUniforms: { [uniform: string]: any };
+    declare materialScreen: ShaderMaterial;
 
     constructor({
         strength = 1,
@@ -62,6 +64,14 @@ export default class BloomPass extends Pass {
             fragmentShader: copyShader.fragmentShader,
             blending: AdditiveBlending,
             transparent: true,
+        });
+
+        // plain copy used to present the finished picture when this is the last pass
+        this.screenUniforms = UniformsUtils.clone(copyShader.uniforms);
+        this.materialScreen = new ShaderMaterial({
+            uniforms: this.screenUniforms,
+            vertexShader: copyShader.vertexShader,
+            fragmentShader: copyShader.fragmentShader,
         });
 
         // convolution material
@@ -134,6 +144,15 @@ export default class BloomPass extends Pass {
             this.fsQuad.render(renderer);
         } finally {
             renderer.autoClear = oldAutoClear;
+        }
+
+        // needsSwap is false, so the result stays in readBuffer. When this is the
+        // last enabled pass nothing else would show it, so present it on screen.
+        if (this.renderToScreen) {
+            this.fsQuad.material = this.materialScreen;
+            this.screenUniforms["tDiffuse"].value = readBuffer.texture;
+            renderer.setRenderTarget(null);
+            this.fsQuad.render(renderer);
         }
     }
 }
