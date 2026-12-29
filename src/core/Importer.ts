@@ -81,6 +81,9 @@ export interface LevelSnapshotSource {
 }
 
 // class responsible for importing level data from a file
+// THREE's type name for MATERIALS.BASIC, as written to `materials[].type` by Element.toJSON.
+const BASIC_MATERIAL_TYPE = "MeshBasicMaterial";
+
 export class Importer {
     // Importer gets config, containing either a level or a url
     static importLevelSnapshot({
@@ -197,7 +200,9 @@ export class Importer {
             return true;
         }
 
-        return elementData.materials.every(material => material.type === "MeshBasicMaterial");
+        return elementData.materials.every(
+            material => material && material.type === BASIC_MATERIAL_TYPE,
+        );
     }
 
     // Saved colours are plain { r, g, b } objects, which THREE ignores when they are set on a
@@ -216,6 +221,16 @@ export class Importer {
             }
         });
         return revived;
+    }
+
+    static restoreSavedColors(element: any, savedMaterials: any[]): void {
+        const materials = element.getMaterials();
+        materials.forEach((material, index) => {
+            const color = savedMaterials[index]?.color;
+            if (material.color && color && typeof color.r === "number") {
+                material.color.setRGB(color.r, color.g, color.b);
+            }
+        });
     }
 
     static async completeElementCreation(
@@ -241,6 +256,14 @@ export class Importer {
                 return revive ? Importer.reviveColors(options) : options;
             });
             element.setMaterialsFromName(elementData.materialType, materialOptions);
+        } else if (
+            elementData.materials &&
+            elementData.materialTypeChosen === false &&
+            element.isModel &&
+            element.isModel()
+        ) {
+            // The file's materials stay, but colour edits (setColor) live only in the saved data.
+            Importer.restoreSavedColors(element, elementData.materials);
         }
 
         // setting textures

@@ -94,6 +94,41 @@ describe("Importer material round trip for models", () => {
         expect(first.color.getHex()).not.toBe(second.color.getHex());
     });
 
+    test("a model recoloured with setColor keeps its type and the new colour", async () => {
+        const saved = makeModel(makeMaterials());
+        saved.setColor(0x0000ff);
+
+        const loaded = await saveAndLoad(saved, () => makeModel(makeMaterials()));
+
+        loaded.getMaterials().forEach(m => {
+            expect(m.type).toBe("MeshStandardMaterial");
+            expect(m.color.getHex()).toBe(0x0000ff);
+        });
+    });
+
+    test("a model with a changed opacity keeps its type and opacity", async () => {
+        const saved = makeModel(makeMaterials());
+        saved.setOpacity(0.5);
+
+        const loaded = await saveAndLoad(saved, () => makeModel(makeMaterials()));
+
+        loaded.getMaterials().forEach(m => {
+            expect(m.type).toBe("MeshStandardMaterial");
+            expect(m.opacity).toBeCloseTo(0.5);
+        });
+    });
+
+    test("an old save with a missing material type is not read as Basic", async () => {
+        const data = JSON.parse(JSON.stringify(makeModel(makeMaterials()).toJSON(true)));
+        delete data.materialTypeChosen;
+        data.materials.forEach(m => delete m.type);
+
+        const loaded = makeModel(makeMaterials());
+        await Importer.completeElementCreation(loaded, data);
+
+        loaded.getMaterials().forEach(m => expect(m.type).toBe("MeshStandardMaterial"));
+    });
+
     test("Basic chosen on purpose survives a save and load", async () => {
         const saved = makeModel(makeMaterials());
         saved.setMaterialFromName("BASIC");
