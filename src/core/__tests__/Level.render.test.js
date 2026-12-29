@@ -5,6 +5,7 @@ jest.mock("../Scene", () => ({
     default: {
         clock: { getDelta: () => 0.016 },
         getRenderer: () => ({ info: mockInfo }),
+        updateCameraFollow: jest.fn(),
         render: () => mockCalls.push("scene.render"),
         renderGizmoLayer: () => mockCalls.push("scene.renderGizmoLayer"),
         update: jest.fn(() => mockCalls.push("scene.update")),
