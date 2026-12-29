@@ -25,7 +25,7 @@ import DirectionalSound from "../audio/directionalSound";
 import Particles from "../fx/particles/Particles";
 import { difference } from "../lib/array";
 import { omit } from "../lib/object";
-import { MATERIAL_PROPERTIES_MAP, TEXTURES } from "../lib/constants";
+import { MATERIALS, MATERIAL_PROPERTIES_MAP, TEXTURES } from "../lib/constants";
 import Scripts from "../scripts/Scripts";
 import Config from "./config";
 import {
@@ -43,7 +43,7 @@ import Water from "../fx/materials/Water";
 import MirrorElement from "../fx/materials/MirrorElement";
 import Element from "../entities/Element";
 import type Entity from "../entities/Entity";
-import { Object3D } from "three";
+import { Color, Object3D } from "three";
 import Universe from "./universe";
 import Images from "../images/Images";
 import Scene from "./Scene";
@@ -179,6 +179,45 @@ export class Importer {
         }
     }
 
+    /**
+     * A model's materials come from its file. Only rebuild them when the author chose a
+     * material type. Saves from before `materialTypeChosen` existed always carry BASIC,
+     * so there a non-BASIC type or all-Basic saved materials count as a choice.
+     */
+    static shouldApplyMaterialType(element: any, elementData: any): boolean {
+        if (!element.isModel || !element.isModel()) {
+            return true;
+        }
+
+        if (typeof elementData.materialTypeChosen === "boolean") {
+            return elementData.materialTypeChosen;
+        }
+
+        if (elementData.materialType !== MATERIALS.BASIC) {
+            return true;
+        }
+
+        return elementData.materials.every(material => material.type === "MeshBasicMaterial");
+    }
+
+    // Saved colours are plain { r, g, b } objects, which THREE ignores when they are set on a
+    // material. Turn them back into Color instances (the values are already linear).
+    static reviveColors(options: Record<string, any>): Record<string, any> {
+        const revived = { ...options };
+        Object.keys(revived).forEach(key => {
+            const value = revived[key];
+            if (
+                value &&
+                typeof value === "object" &&
+                !value.isColor &&
+                ["r", "g", "b"].every(channel => typeof value[channel] === "number")
+            ) {
+                revived[key] = new Color(value.r, value.g, value.b);
+            }
+        });
+        return revived;
+    }
+
     static async completeElementCreation(
         element: any,
         elementData: any,
@@ -187,14 +226,21 @@ export class Importer {
         Importer.completeCommonCreationSteps(element, elementData, options);
 
         // setting material
-        if (elementData.materials && elementData.materials.length) {
+        if (
+            elementData.materials &&
+            elementData.materials.length &&
+            Importer.shouldApplyMaterialType(element, elementData)
+        ) {
             const defaultMaterialOptionKeys = MATERIAL_PROPERTIES_MAP[elementData.materialType];
-            const disallowedMaterialOptions = difference(
-                Object.keys(elementData.materials[0]),
-                defaultMaterialOptionKeys,
-            );
-            const materialOptions = omit(disallowedMaterialOptions, elementData.materials[0]);
-            element.setMaterialFromName(elementData.materialType, materialOptions);
+            const revive = element.isModel && element.isModel();
+            const materialOptions = elementData.materials.map(saved => {
+                const options = omit(
+                    difference(Object.keys(saved), defaultMaterialOptionKeys),
+                    saved,
+                );
+                return revive ? Importer.reviveColors(options) : options;
+            });
+            element.setMaterialsFromName(elementData.materialType, materialOptions);
         }
 
         // setting textures
