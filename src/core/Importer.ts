@@ -80,6 +80,9 @@ export interface LevelSnapshotSource {
     options?: ImportOptions;
 }
 
+// Scene cameras whose follow settings came from level data rather than from a script.
+const importedFollows = new WeakSet<Camera>();
+
 // class responsible for importing level data from a file
 // THREE's type name for MATERIALS.BASIC, as written to `materials[].type` by Element.toJSON.
 const BASIC_MATERIAL_TYPE = "MeshBasicMaterial";
@@ -617,6 +620,10 @@ export class Importer {
         // Support both 'audio' and 'sounds' keys for backwards compatibility
         const allSounds = [...audio, ...sounds];
 
+        // Taken now: by the end of a slow import, Scene may hold another level's camera.
+        const sceneCamera = Scene.getCamera();
+        let sceneCameraFollow = null;
+
         // Process cameras - create game camera entity and apply settings to scene camera
         for (const cameraData of cameras) {
             if (cameraData.entitySubType === ENTITY_TYPES.CAMERA.SUBTYPES.GAME) {
@@ -647,6 +654,8 @@ export class Importer {
                 // Add tags for selectability in editor
                 if (cameraData.tags) gameCamera.addTags(cameraData.tags);
 
+                if (cameraData.follow) gameCamera.setFollow(cameraData.follow);
+
                 // Add to Scene.elements so it appears in hierarchy
                 // (cast: Camera.getPosition's return type does not match Entity's, see its TODO(ts))
                 Scene.add(gameCamera.getBody(), gameCamera as unknown as Entity);
@@ -654,12 +663,14 @@ export class Importer {
                 // Optionally apply game camera settings to the scene's rendering camera.
                 // Callers can set options.applyToSceneCamera = false to keep the scene camera unchanged.
                 if (options.applyToSceneCamera !== false) {
-                    const sceneCamera = Scene.getCamera();
                     if (cameraData.position) sceneCamera.setPosition(cameraData.position);
                     if (cameraData.rotation) sceneCamera.setRotation(cameraData.rotation);
                     if (cameraData.fov) sceneCamera.setFov(cameraData.fov);
                     if (cameraData.near) sceneCamera.setNear(cameraData.near);
                     sceneCamera.setFar(cameraFar);
+                    sceneCameraFollow = cameraData.follow ?? null;
+                    // Drop what an earlier import set, but keep what a script set in onCreate.
+                    if (importedFollows.delete(sceneCamera)) sceneCamera.setFollow(null);
                 }
             }
         }
@@ -808,6 +819,8 @@ export class Importer {
             }
         }
 
+        const legacyParenting: Promise<any>[] = [];
+
         // adding children to elements (legacy children array format)
         for (const elementData of elements) {
             if (elementData.children && elementData.children.length) {
@@ -816,7 +829,7 @@ export class Importer {
                 for (const uuid of elementData.children) {
                     const child = Universe.getByUUID(uuid);
                     if (child) {
-                        parent.add(child);
+                        legacyParenting.push(parent.add(child));
                         const childData = elements.find(e => e.uuid === uuid);
                         // Re-apply the saved LOCAL transform now that the child is
                         // parented. skipWorldTransform: the world transform must not
@@ -980,6 +993,14 @@ export class Importer {
                     await parent.add(child);
                 }
             }
+        }
+
+        // Frames are already being drawn while the level loads, and a child only has its world
+        // position once it is parented, so the scene camera starts following last.
+        if (sceneCameraFollow) {
+            await Promise.allSettled(legacyParenting);
+            sceneCamera.setFollow(sceneCameraFollow);
+            importedFollows.add(sceneCamera);
         }
     }
 }

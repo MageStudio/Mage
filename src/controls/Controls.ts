@@ -38,6 +38,9 @@ export const CONTROL_EVENTS = {
     },
 };
 
+// Controls that position the scene camera themselves.
+const CAMERA_CONTROLS = [CONTROLS.ORBIT, CONTROLS.FPS, CONTROLS.FLY, CONTROLS.TPS];
+
 export class Controls extends EventDispatcher {
     declare controls: ControlsMap;
 
@@ -57,9 +60,16 @@ export class Controls extends EventDispatcher {
     }
 
     disposeSingleControls = (control: string): void => {
-        if (this.controls[control] && this.controls[control].dispose) {
-            this.controls[control].dispose();
-            delete this.controls[control];
+        const instance = this.controls[control];
+        if (!instance) return;
+
+        // Removed first, and errors are contained, so that one failing control (e.g. where
+        // document.exitPointerLock is missing) can't stay active or interrupt Level.dispose.
+        delete this.controls[control];
+        try {
+            instance.dispose?.();
+        } catch (error) {
+            console.error(`[Mage] Failed to dispose ${control}`, error);
         }
     };
 
@@ -71,6 +81,10 @@ export class Controls extends EventDispatcher {
         if (control && this.controls[control]) {
             return this.controls[control];
         }
+    }
+
+    isDrivingCamera(): boolean {
+        return CAMERA_CONTROLS.some(control => !!this.controls[control]);
     }
 
     onPhysicsUpdate(dt: number): void {

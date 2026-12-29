@@ -7,6 +7,7 @@ jest.mock("../Scene", () => ({
         create: jest.fn(),
         createCamera: jest.fn(),
         getRenderer: () => ({ info: { reset: () => mockCalls.push("info.reset"), render: {} } }),
+        updateCameraFollow: jest.fn(),
         render: () => mockCalls.push("scene.render"),
         renderGizmoLayer: () => mockCalls.push("scene.renderGizmoLayer"),
         update: jest.fn(),

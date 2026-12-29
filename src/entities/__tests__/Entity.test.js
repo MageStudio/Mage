@@ -295,4 +295,36 @@ describe("Entity", () => {
             expect(off.__setStartedFlag).toHaveBeenCalledWith(false);
         });
     });
+    describe("setData / getData", () => {
+        beforeEach(() => {
+            entity.body = { userData: {} };
+            entity.getBody = () => entity.body;
+        });
+
+        test.each([
+            ["score", 0],
+            ["alive", false],
+            ["name", ""],
+            ["count", 5],
+        ])("stores %s = %p exactly", (key, value) => {
+            entity.setData(key, value);
+            expect(entity.getData(key)).toBe(value);
+        });
+
+        test("overwrites a previous value with 0", () => {
+            entity.setData("score", 5);
+            entity.setData("score", 0);
+            expect(entity.getData("score")).toBe(0);
+        });
+
+        test("missing key or undefined value logs and stores nothing", () => {
+            const log = jest.spyOn(console, "log").mockImplementation(() => {});
+            entity.setData("", 1);
+            entity.setData(undefined, 1);
+            entity.setData("x", undefined);
+            expect(log).toHaveBeenCalledTimes(3);
+            expect(entity.body.userData).toEqual({});
+            log.mockRestore();
+        });
+    });
 });
