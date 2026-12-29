@@ -547,6 +547,45 @@ describe("Sound volume", () => {
         expect(fallback.loop).toBe(true);
     });
 
+    test("create from saved data keeps tags, transforms and scripts out of options and logs nothing", () => {
+        const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+        const log = jest.spyOn(console, "log").mockImplementation(() => {});
+        const data = {
+            source: "boom",
+            tags: ["coin"],
+            tag: "coin",
+            position: { x: 1, y: 2, z: 3 },
+            scale: { x: 2, y: 2, z: 2 },
+            scripts: [{ name: "a" }],
+            uuid: "u",
+            playing: true,
+            hasPlayed: true,
+            options: {},
+        };
+
+        [Sound, AmbientSound, DirectionalSound].forEach(Cls => {
+            const sound = Cls.create(data);
+            ["position", "scale", "scripts", "uuid", "playing", "hasPlayed"].forEach(key =>
+                expect(sound.options).not.toHaveProperty(key),
+            );
+            expect(sound.options.tags).toEqual([]);
+        });
+
+        expect(warn).not.toHaveBeenCalled();
+        expect(log).not.toHaveBeenCalled();
+        warn.mockRestore();
+        log.mockRestore();
+    });
+
+    test("an autoplay sound whose first explicit play is overlap does not start two copies", () => {
+        const sound = makeSound({ autoplay: true });
+        expect(sound.voices.length).toBe(1);
+
+        sound.play({ mode: "overlap" });
+
+        expect(sound.voices.length).toBe(1);
+    });
+
     test("in create of the ambient and directional sounds a defined top-level field wins too", () => {
         const data = { source: "boom", loop: true, options: { loop: false, source: "x" } };
         const ambient = AmbientSound.create(data);

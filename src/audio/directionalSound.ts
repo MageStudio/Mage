@@ -2,9 +2,7 @@ import { Vector3 } from "three";
 import { ENTITY_TYPES } from "../entities/constants";
 import { generateRandomName } from "../lib/uuid";
 import Audio from "./Audio";
-import Sound from "./sound";
-import { mergeSoundData } from "./sound";
-import type { SoundOptions } from "./sound";
+import Sound, { mergeSoundData, type SoundOptions } from "./sound";
 
 export interface PannerOptions {
     coneInnerAngleDegrees?: number;

@@ -74,12 +74,26 @@ export const normalizePitch = (pitch: unknown): number =>
  * Merges the data given to `create` with its `options`: a defined top-level field wins over
  * the same field in `options`, which holds the values from when the sound was first created.
  */
+const SOUND_DATA_FIELDS = [
+    "source",
+    "volume",
+    "loop",
+    "loopStart",
+    "loopEnd",
+    "autoplay",
+    "reconnectOnReset",
+    "name",
+];
+
 export const mergeSoundData = (data: SoundData = {}): SoundOptions => {
-    const { options = {}, ...top } = data;
+    const { options = {} } = data;
     const merged: SoundOptions = { ...options };
 
-    Object.keys(top).forEach(key => {
-        if (top[key] !== undefined) merged[key] = top[key];
+    // Only the sound's own fields are read from the top level. Everything else in saved data
+    // (tags, transforms, scripts, playback state) is applied by the Importer, and must not
+    // end up in `options`, which toJSON writes back out.
+    SOUND_DATA_FIELDS.forEach(key => {
+        if (data[key] !== undefined) merged[key] = data[key];
     });
 
     return merged;
@@ -124,6 +138,7 @@ export default class Sound extends Entity {
     declare voices: Voice[];
     declare fadingVoices: Set<Voice>;
     declare volume: number;
+    declare autoplayVoice: Voice | null;
     declare warned: boolean;
     declare volumeNode: GainNode | null;
     declare detuneValue: number;
@@ -181,6 +196,7 @@ export default class Sound extends Entity {
         this.voices = [];
         this.fadingVoices = new Set();
         this.warned = false;
+        this.autoplayVoice = null;
         this.volumeNode = null;
 
         this.detuneValue = 0;
@@ -314,6 +330,7 @@ export default class Sound extends Entity {
     tryAutoplay(): void {
         if (this.autoplay && !this.hasPlayed && !this.setupConfig.deferred) {
             this.play();
+            this.autoplayVoice = this.voices[0] || null;
         }
     }
 
@@ -646,6 +663,13 @@ export default class Sound extends Entity {
                 pitch: hasPitch ? pitch : undefined,
             });
             return this;
+        }
+
+        // An autoplay copy that has only just started is the same play as this call: don't double it.
+        const auto = this.autoplayVoice;
+        this.autoplayVoice = null;
+        if (auto && this.voices.includes(auto) && this.now() - auto.startedAt < 0.25) {
+            this.retireVoice(auto, 0);
         }
 
         if (options.mode === "overlap") {

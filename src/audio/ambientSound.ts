@@ -1,8 +1,6 @@
 import { ENTITY_TYPES } from "../entities/constants";
 import { generateRandomName } from "../lib/uuid";
-import Sound from "./sound";
-import { mergeSoundData } from "./sound";
-import type { SoundOptions } from "./sound";
+import Sound, { mergeSoundData, type SoundOptions } from "./sound";
 
 export interface AmbientSoundData extends SoundOptions {
     source?: string;
