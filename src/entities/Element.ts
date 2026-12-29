@@ -177,6 +177,9 @@ export default class Element extends Entity {
     declare angularVelocity: { x: number; y: number; z: number };
     declare linearVelocity: { x: number; y: number; z: number };
     declare materialType: string;
+    // True once the author picks a material type with setMaterialFromName. Until then
+    // materialType is only a default label and the real materials come from the model file.
+    declare materialTypeChosen: boolean;
 
     constructor(options: ElementOptions = {}) {
         super(options);
@@ -203,6 +206,7 @@ export default class Element extends Entity {
         this.animationHandler = undefined;
         this.animations = [];
 
+        this.materialTypeChosen = false;
         this.setMaterialType();
         this.setEntityType(ENTITY_TYPES.MESH.TYPE);
         this.setEntitySubtype(ENTITY_TYPES.MESH.SUBTYPES.DEFAULT);
@@ -1229,8 +1233,13 @@ export default class Element extends Entity {
         this.materialType = materialType;
     }
 
+    hasChosenMaterialType(): boolean {
+        return this.materialTypeChosen;
+    }
+
     setMaterialFromName(materialName: string, options: Record<string, any> = {}): any {
         this.setMaterialType(materialName);
+        this.materialTypeChosen = true;
         const newMaterials = [];
 
         if (hasMaterial(this.getBody())) {
@@ -1244,6 +1253,31 @@ export default class Element extends Entity {
 
             return newMaterials;
         }
+    }
+
+    /**
+     * Like setMaterialFromName, but gives each mesh of a model its own options, in the
+     * order of getMaterials(). Meshes past the end of the list reuse the first entry.
+     */
+    setMaterialsFromName(materialName: string, optionsList: Record<string, any>[] = []): any {
+        this.setMaterialType(materialName);
+        this.materialTypeChosen = true;
+
+        if (hasMaterial(this.getBody())) {
+            return replaceMaterialByName(materialName, this.getBody(), optionsList[0] || {});
+        }
+
+        const newMaterials = [];
+        let index = 0;
+        this.getBody().traverse((child: any) => {
+            if (hasMaterial(child)) {
+                const options = optionsList[index] || optionsList[0] || {};
+                newMaterials.push(replaceMaterialByName(materialName, child, options));
+                index++;
+            }
+        });
+
+        return newMaterials;
     }
 
     setOpacity(value = 1.0): void {
@@ -1457,6 +1491,8 @@ export default class Element extends Entity {
                 textures: serializeMap(this.textures),
                 // Material type name (e.g., "STANDARD", "BASIC")
                 materialType: this.getMaterialType(),
+                // Whether the author picked the type (false: materials come from the model file)
+                materialTypeChosen: this.hasChosenMaterialType(),
                 // Lightweight material properties (type + allowed properties only)
                 materials: this.serializeMaterialProperties(),
                 // Opacity
