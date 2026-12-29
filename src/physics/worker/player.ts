@@ -67,7 +67,7 @@ export const handlePlayerUpdate = (
     { body, uuid, state = DEFAULT_RIGIDBODY_STATE }: { body: any; uuid: string; state?: any },
     dt: number,
 ) => {
-    const { movement, cameraDirection, jump, jumpSpeed, speed: moveSpeed } = state;
+    const { movement, cameraDirection, jump, jumpCut, jumpSpeed, speed: moveSpeed } = state;
 
     const motionState = body.getMotionState();
     if (!motionState) return;
@@ -97,14 +97,31 @@ export const handlePlayerUpdate = (
         const impulse = new Ammo.btVector3(0, jumpSpeed * mass, 0);
         body.applyCentralImpulse(impulse);
         Ammo.destroy(impulse);
-        state.jump = false;
     }
+
+    // A jump request is one-shot: clear it every time it is processed, so a request
+    // kept by World.updateBodyState never repeats (even without a jumpSpeed).
+    if (jump) state.jump = false;
 
     const isMoving =
         movement && (movement.forward || movement.backwards || movement.left || movement.right);
 
     const linearVelocity = body.getLinearVelocity();
-    const currentY = linearVelocity.y();
+    let currentY = linearVelocity.y();
+
+    // Jump cut — a one-shot request to end a jump early: scale the upward speed by
+    // `jumpCut`. Applied after the jump impulse above. Falling or still players are
+    // left alone, and the request is dropped either way. Sets the velocity itself
+    // because the idle branch below may not.
+    if (jumpCut) {
+        state.jumpCut = undefined;
+        if (currentY > 0) {
+            currentY *= jumpCut;
+            const cutVel = new Ammo.btVector3(linearVelocity.x(), currentY, linearVelocity.z());
+            body.setLinearVelocity(cutVel);
+            Ammo.destroy(cutVel);
+        }
+    }
 
     if (isMoving && cameraDirection) {
         // Compute camera-relative movement direction
