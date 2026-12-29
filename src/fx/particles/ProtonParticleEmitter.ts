@@ -5,6 +5,7 @@ import type { ParticleEmitterOptions } from "./ParticleEmitter";
 import Images from "../../images/Images";
 import PALETTES from "../../lib/palettes";
 import { ENTITY_TYPES } from "../../entities/constants";
+import type { Vector3Like } from "../../entities/Entity";
 
 const DEFAULT_PARTICLE_COLOR = PALETTES.BASE.BLACK;
 const SYSTEM_DISPOSE_TIMEOUT = 700;
@@ -27,7 +28,29 @@ export interface RebuildSystemOptions {
     color?: any;
 }
 
+export interface PlayOptions {
+    position?: Vector3Like;
+}
+
+const isFiniteNumber = (value: unknown): value is number =>
+    typeof value === "number" && Number.isFinite(value);
+
+export const toWorldPosition = (position: any): Vector3Like | null => {
+    if (
+        position &&
+        isFiniteNumber(position.x) &&
+        isFiniteNumber(position.y) &&
+        isFiniteNumber(position.z)
+    ) {
+        return { x: position.x, y: position.y, z: position.z };
+    }
+
+    return null;
+};
+
 export default class ProtonParticleEmitter extends ParticleEmitter {
+    declare positionOverride: Vector3Like | null;
+
     constructor(options: ProtonParticleEmitterOptions = {}) {
         const {
             initializers = [],
@@ -52,6 +75,7 @@ export default class ProtonParticleEmitter extends ParticleEmitter {
         };
 
         super(parsedOptions);
+        this.positionOverride = null;
         this.setEntitySubtype(ENTITY_TYPES.PARTICLE.SUBTYPES.PROTON_EMITTER);
 
         if (autoEmit || emitWhenEditing) {
@@ -101,7 +125,14 @@ export default class ProtonParticleEmitter extends ParticleEmitter {
         texture,
         color,
     }: RebuildSystemOptions): void {
-        const wasEmitting = this.hasSystem() && !this.system.dead;
+        const wasRunning = this.isRunning();
+
+        const runState = this.hasSystem()
+            ? {
+                  totalEmitTimes: this.system.totalEmitTimes,
+                  currentEmitTime: this.system.currentEmitTime,
+              }
+            : { totalEmitTimes: -1, currentEmitTime: 0 };
 
         if (this.hasSystem()) {
             this.system.stopEmit();
@@ -134,9 +165,10 @@ export default class ProtonParticleEmitter extends ParticleEmitter {
         // Re-add behaviours
         behaviours.forEach(beh => this.system.addBehaviour(beh));
 
-        // Re-emit if was emitting
-        if (wasEmitting) {
-            this.emit();
+        // Put the running state back: a running effect keeps running, one that isn't doesn't start
+        if (wasRunning) {
+            this.system.totalEmitTimes = runState.totalEmitTimes;
+            this.system.currentEmitTime = runState.currentEmitTime;
         }
     }
 
@@ -207,16 +239,98 @@ export default class ProtonParticleEmitter extends ParticleEmitter {
         }
     }
 
+    isRunning(): boolean {
+        if (!this.hasSystem()) return false;
+
+        const { totalEmitTimes, currentEmitTime } = this.system;
+
+        return totalEmitTimes === "once" || currentEmitTime < totalEmitTimes;
+    }
+
+    /**
+     * Plays the effect following its Emit Mode, optionally at a world position.
+     * The effect's own position is never changed.
+     */
+    play({ position }: PlayOptions = {}): void {
+        this.playAs(this.getEmitMode(), this.getEmitDuration(), position);
+    }
+
+    /**
+     * Same as play, with the mode and duration given. Groups use it to pass their own down,
+     * as their members have an empty config.
+     */
+    playAs(mode: string, duration: number, position?: Vector3Like): void {
+        if (!this.hasSystem()) return;
+
+        const where = toWorldPosition(position);
+
+        if (mode === "burst") {
+            this.playBurst(where);
+            return;
+        }
+
+        const running = this.isRunning();
+
+        // Playing at a position always moves it; without one, a running effect goes back to its place.
+        this.positionOverride = where;
+        this.writePosition();
+
+        if (mode === "timed") {
+            // Timed effects start their time again when played at a position
+            if (!running || where) {
+                this.system.emit(duration);
+            }
+        } else if (!running) {
+            this.system.emit(Infinity);
+        }
+    }
+
+    // One full batch, right now, at the given or placed position.
+    playBurst(where: Vector3Like | null): void {
+        const { system } = this;
+        const target = where || this.positionOverride || this.getWorldTransform().position;
+
+        if (!system.parent) {
+            // Not added to a Proton yet: leave it pending, the first update creates the batch
+            system.emit("once");
+            return;
+        }
+
+        const { totalEmitTimes, currentEmitTime } = system;
+        const { x, y, z } = system.p;
+
+        system.p.x = target.x;
+        system.p.y = target.y;
+        system.p.z = target.z;
+        system.emit("once");
+        system.emitting(0);
+        system.totalEmitTimes = totalEmitTimes;
+        system.currentEmitTime = currentEmitTime;
+        system.p.x = x;
+        system.p.y = y;
+        system.p.z = z;
+    }
+
+    getEmitPosition(): Vector3Like {
+        return this.positionOverride || this.getWorldTransform().position;
+    }
+
+    writePosition(): void {
+        const { x, y, z } = this.getEmitPosition();
+
+        this.system.p.x = x;
+        this.system.p.y = y;
+        this.system.p.z = z;
+    }
+
     syncParticleEmitter(): void {
-        const { position, rotation } = this.getWorldTransform();
+        const { rotation } = this.getWorldTransform();
 
         this.system.rotation.x = rotation.x;
         this.system.rotation.y = rotation.y;
         this.system.rotation.z = rotation.z;
 
-        this.system.p.x = position.x;
-        this.system.p.y = position.y;
-        this.system.p.z = position.z;
+        this.writePosition();
     }
 
     disposeSystem = (): void => {

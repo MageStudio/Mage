@@ -108,6 +108,8 @@ export default class ParticleEmitter extends Entity {
 
     stop(): void {}
 
+    play(_options: { position?: Vector3Like } = {}): void {}
+
     syncParticleEmitter(): void {}
 
     addHolder(name = "particleholder", size = 0.15): boolean {
