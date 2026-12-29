@@ -2,10 +2,19 @@ import { PerspectiveCamera, Vector3, CameraHelper } from "three";
 import type { EntityOptions, EntityJSON, Vector3Like } from "./Entity";
 import config from "../core/config";
 import Scene from "../core/Scene";
+import Universe from "../core/universe";
 import { ENTITY_TYPES } from "./constants";
 import Entity from "./Entity";
 import HelperSprite from "./base/HelperSprite";
 import { TAGS } from "../lib/constants";
+import {
+    advanceFollow,
+    createFollowState,
+    getFollowOffset,
+    getFollowPose,
+    normaliseFollow,
+} from "./cameraFollow";
+import type { FollowPose, FollowSettings, FollowState, FollowVector } from "./cameraFollow";
 
 export interface CameraOptions extends EntityOptions {
     fov?: number;
@@ -24,11 +33,24 @@ export interface CameraSetPositionOptions {
     updateHolder?: boolean;
 }
 
+const getWorldPoint = (entity: Entity): FollowVector => {
+    const { x, y, z } = entity.getBody().getWorldPosition(new Vector3());
+    return { x, y, z };
+};
+
 export default class Camera extends Entity {
     declare body: PerspectiveCamera & Record<string, any>;
     declare isUsingHelper: boolean;
     declare holder: HelperSprite | null;
     declare helper: CameraHelper | null;
+    declare follow: FollowSettings | null;
+    declare followState: FollowState | null;
+    // last view applied, held while the target is lost
+    declare followPose: FollowPose | null;
+    // uuid the follow state was last advanced for
+    declare followedUuid: string | null;
+    // uuid of the lost target already warned about
+    declare lostTargetUuid: string | null;
 
     constructor(options: CameraOptions = {}) {
         const {
@@ -56,6 +78,12 @@ export default class Camera extends Entity {
         this.holder = null;
         // THREE.js CameraHelper for visual feedback
         this.helper = null;
+
+        this.follow = null;
+        this.followState = null;
+        this.followPose = null;
+        this.followedUuid = null;
+        this.lostTargetUuid = null;
     }
 
     hasHolder(): boolean {
@@ -163,6 +191,131 @@ export default class Camera extends Entity {
         }
     }
 
+    /**
+     * Replaces the follow settings; missing or invalid values become the defaults. null removes
+     * them, so they are no longer saved either. Only the scene camera acts on them.
+     */
+    setFollow(settings: Partial<FollowSettings> | null): void {
+        this.follow = settings ? normaliseFollow(settings) : null;
+        if (!this.isFollowing()) this.resetFollow();
+    }
+
+    getFollow(): FollowSettings | null {
+        return this.follow ? normaliseFollow(this.follow) : null;
+    }
+
+    isFollowing(): boolean {
+        return !!this.follow?.target;
+    }
+
+    /**
+     * Follows an entity, keeping the other settings. Without an offset, the camera's current
+     * distance from the entity becomes the offset. No entity stops following.
+     */
+    setFollowTarget(entity?: Entity | null): void {
+        if (!entity?.hasBody()) {
+            this.stopFollowing();
+            return;
+        }
+
+        const settings = this.follow ?? normaliseFollow();
+        this.follow = {
+            ...settings,
+            target: { uuid: entity.uuid(), name: entity.getName() },
+            offset: settings.offset ?? getFollowOffset(getWorldPoint(this), getWorldPoint(entity)),
+        };
+    }
+
+    // Leaves the camera where it is and keeps the other settings.
+    stopFollowing(): void {
+        if (this.follow) this.follow.target = null;
+        this.resetFollow();
+    }
+
+    /**
+     * View the follow settings give at the start of the level, with the target where it is now, or
+     * null when there is no target to look at.
+     */
+    getFollowView({ aspect = this.getBody().aspect }: { aspect?: number } = {}): FollowPose | null {
+        const target = this.getFollowTargetPoint();
+        if (!target) return null;
+
+        const offset = this.follow.offset ?? getFollowOffset(getWorldPoint(this), target);
+
+        return getFollowPose(target, { ...this.follow, offset }, { fov: this.getFov(), aspect });
+    }
+
+    // Forgets the eased position: the next followed frame starts at the follow view again.
+    resetFollow(): void {
+        this.followState = null;
+        this.followPose = null;
+        this.followedUuid = null;
+    }
+
+    // Driven by Scene.updateCameraFollow, for the scene camera only.
+    updateFollow(dt: number): void {
+        if (!this.isFollowing()) return;
+
+        const target = this.getFollowTargetPoint();
+
+        if (target) {
+            this.advanceFollowState(target, dt);
+            this.followPose = getFollowPose(this.followState.focus, this.follow, {
+                fov: this.getFov(),
+                aspect: this.getBody().aspect,
+            });
+        } else if (!this.followPose) {
+            // Not there yet: while a level loads, the camera is created before its target.
+            return;
+        } else {
+            this.warnLostTarget();
+        }
+
+        const { position, lookAt } = this.followPose;
+        const { parent } = this.getBody();
+        if (parent) {
+            parent.updateWorldMatrix(true, false);
+            const { x, y, z } = position;
+            this.setPosition(parent.worldToLocal(new Vector3(x, y, z)));
+        } else {
+            this.setPosition(position);
+        }
+        this.lookAt(lookAt);
+    }
+
+    advanceFollowState(target: FollowVector, dt: number): void {
+        const { uuid } = this.follow.target;
+
+        if (!this.follow.offset) {
+            this.follow.offset = getFollowOffset(getWorldPoint(this), target);
+        }
+
+        if (!this.followState) {
+            this.followState = createFollowState(target);
+        } else if (this.followedUuid !== uuid) {
+            // Ease over to the new target, but don't take the change for movement.
+            this.followState = { ...createFollowState(target), focus: this.followState.focus };
+        }
+        this.followedUuid = uuid;
+
+        advanceFollow(this.followState, this.follow, target, dt);
+    }
+
+    warnLostTarget(): void {
+        const { uuid, name } = this.follow.target;
+        if (this.lostTargetUuid === uuid) return;
+
+        this.lostTargetUuid = uuid;
+        console.warn(`[Mage] Camera follow target "${name}" not found, camera stays in place`);
+    }
+
+    // By uuid only: a name could match another entity.
+    getFollowTargetPoint(): FollowVector | null {
+        const entity = this.isFollowing() && Universe.getByUUID(this.follow.target.uuid);
+
+        return entity && entity.hasBody() ? getWorldPoint(entity) : null;
+    }
+
     update(dt: number): void {
         // eslint-disable-next-line @typescript-eslint/no-unused-expressions
         super.update && super.update(dt);
@@ -249,6 +402,7 @@ export default class Camera extends Entity {
                 fov: this.getFov(),
                 near: this.getNear(),
                 far: this.getFar(),
+                ...(this.follow ? { follow: this.getFollow() } : {}),
             };
         }
     }

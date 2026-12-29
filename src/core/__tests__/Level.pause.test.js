@@ -6,6 +6,7 @@ jest.mock("../Assets", () => ({ update: track("Assets.update") }));
 jest.mock("../universe", () => ({}));
 jest.mock("../Scene", () => ({
     clock: { getDelta: jest.fn(() => 0.5) },
+    updateCameraFollow: track("Scene.updateCameraFollow"),
     render: track("Scene.render"),
     renderGizmoLayer: track("Scene.renderGizmoLayer"),
     update: track("Scene.update"),
@@ -63,6 +64,7 @@ describe("Level pause", () => {
         level.render();
 
         expect(mockCalls).toEqual([
+            "Scene.updateCameraFollow",
             "Scene.render",
             "Scene.renderGizmoLayer",
             "Particles.update",
@@ -75,6 +77,7 @@ describe("Level pause", () => {
             "requestNextFrame",
         ]);
         expect(level.onUpdate).toHaveBeenCalledWith(0.5);
+        expect(Scene.updateCameraFollow).toHaveBeenLastCalledWith(0.5);
     });
 
     test("paused render skips gameplay updates but still renders and schedules", () => {
@@ -82,7 +85,9 @@ describe("Level pause", () => {
         level.render();
 
         expect(Scene.clock.getDelta).toHaveBeenCalled();
+        expect(Scene.updateCameraFollow).toHaveBeenLastCalledWith(0);
         expect(mockCalls).toEqual([
+            "Scene.updateCameraFollow",
             "Scene.render",
             "Scene.renderGizmoLayer",
             "Stats.update",
@@ -97,6 +102,7 @@ describe("Level pause", () => {
         level.render();
 
         expect(mockCalls).toEqual([
+            "Scene.updateCameraFollow",
             "PostProcessing.render",
             "Scene.renderGizmoLayer",
             "Stats.update",

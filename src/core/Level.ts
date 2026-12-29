@@ -116,6 +116,9 @@ export class Level extends EventDispatcher {
 
         const dt = Scene.clock.getDelta();
 
+        // Scripts and physics have moved the target by now, so the follow runs here, not in update.
+        Scene.updateCameraFollow(this.__paused ? 0 : dt);
+
         if (Instancing.isEnabled()) {
             Instancing.update();
         }

@@ -1,6 +1,7 @@
 import Entity from "./entities/Entity";
 import Element from "./entities/Element";
 import Camera from "./entities/camera";
+import { FOLLOW_DEFAULTS, FOLLOW_LIMITS, getFollowOffset } from "./entities/cameraFollow";
 
 import {
     Line,
@@ -198,6 +199,9 @@ export {
     Label,
     Cone,
     Camera,
+    FOLLOW_DEFAULTS,
+    FOLLOW_LIMITS,
+    getFollowOffset,
     Sound,
     AUDIO_RAMPS,
     AmbientSound,
