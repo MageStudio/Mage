@@ -324,9 +324,26 @@ describe("player stopAtWalls", () => {
     });
 
     it("S5: finds a box corner off the centre line, as a flat wall", () => {
-        // The face starts 5 cm to the side of the player's axis.
-        world.wall = ahead(0.45, { zMin: 0.05 });
+        // The face reaches 5 cm past the player's axis, so the capsule touches it flat.
+        world.wall = ahead(0.45, { zMin: -0.05 });
         expect(run({ stopAtWalls: true }, [])[0]).toBeCloseTo(2.7);
+    });
+
+    it("S5: meets a corner 5 cm off the axis as a point, not as a flat wall", () => {
+        world.wall = ahead(0.45, { zMin: 0.05 });
+        const vel = run({ stopAtWalls: true }, []);
+        // Nearly head-on, so nearly all the speed is limited, but a little slides.
+        expect(vel[0]).toBeGreaterThan(2.7);
+        expect(vel[0]).toBeLessThan(3.5);
+    });
+
+    it("S5: limits a corner whose edge is 0.28 m off the axis by its real, angled normal", () => {
+        // Only the outermost ray (z = 0.4) hits it, but the edge is found between the rays.
+        world.wall = ahead(0.3, { zMin: 0.28 });
+        const vel = run({ stopAtWalls: true }, []);
+        // The capsule reaches the corner at 45 degrees: about 0.7 of the speed is limited.
+        expect(vel[0]).toBeGreaterThan(2);
+        expect(vel[0]).toBeLessThan(3.5);
     });
 
     it("S5: slides past a box whose corner the capsule only grazes", () => {

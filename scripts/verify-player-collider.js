@@ -107,8 +107,8 @@ const box = (uuid, [x, y, z], [width, height, length], mass = 0, kinematic = fal
         kinematic,
     });
 
-const player = (position, state = {}) => {
-    addPlayer({ uuid: "player", width: 0.8, height: 1.8, position, mass: 1, friction: 1 });
+const player = (position, state = {}, [width, height] = [0.8, 1.8]) => {
+    addPlayer({ uuid: "player", width, height, position, mass: 1, friction: 1 });
     world.updateBodyState({ uuid: "player", state });
 };
 
@@ -214,14 +214,46 @@ const SIDE_CASES = [
         },
     ],
     [
-        "off-centre box corner",
+        "off-centre box, its face covering the axis (edge at z = -0.05)",
+        {
+            wall: [
+                [1.4, 100, 0.25],
+                [1, 40, 0.6],
+            ],
+        },
+    ],
+    [
+        // The face starts 5 cm to the side of the axis, so the round capsule meets its corner
+        // nearly head-on and slides round it: it passes, with a little friction at the corner.
+        "box corner 5 cm off the axis, slides past it",
         {
             wall: [
                 [1.4, 100, 0.35],
                 [1, 40, 0.6],
             ],
+            passX: 1.9,
+            tolerance: 0.1,
         },
     ],
+    [
+        "box corner 0.12 m into the capsule (edge at z = 0.28)",
+        {
+            wall: [
+                [1.4, 100, 0.58],
+                [1, 40, 0.6],
+            ],
+        },
+    ],
+    [
+        "box corner 0.24 m into the capsule (edge at z = 0.16)",
+        {
+            wall: [
+                [1.4, 100, 0.46],
+                [1, 40, 0.6],
+            ],
+        },
+    ],
+    ["player 0.5 m wide and 0.5 m tall", { size: [0.5, 0.5], startX: 0.3 }],
     [
         // The box edge is at z = 0.39, so it overlaps the 0.4 radius by 1 cm: the capsule only
         // grazes its corner and must slide past, not stop at the front face.
@@ -247,6 +279,7 @@ const sideFall = (
         direction = [1, 0],
         dt = DT,
         startX = 0.2,
+        size,
         fixed = 1 / 120,
     },
     mode,
@@ -260,7 +293,7 @@ const sideFall = (
         stopAtWalls: mode === "stop",
         // (mode "held": the same push without stopAtWalls)
     };
-    player({ x: startX, y: 100, z: 0 }, mode === "free" ? {} : push);
+    player({ x: startX, y: 100, z: 0 }, mode === "free" ? {} : push, size);
     const start = feetOf(frame());
     let message;
     const frames = Math.round(0.5 / dt);
@@ -417,7 +450,7 @@ ammoFactory().then(Ammo => {
         const passed = options.passX === undefined || stopped.x > options.passX;
         results.push([
             `stopAtWalls, ${name}: falls like a player with no wall (5%)`,
-            Math.abs(stopped.fell - free) / free < 0.05 && passed,
+            Math.abs(stopped.fell - free) / free < (options.tolerance ?? 0.05) && passed,
             `free ${free.toFixed(3)}, stopAtWalls ${stopped.fell.toFixed(3)}, without ${held.toFixed(3)}, ` +
                 `x ${stopped.x.toFixed(2)}`,
         ]);
