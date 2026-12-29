@@ -92,6 +92,10 @@ a single ES module.
    input, then calls `onPause` on the level and `Universe`; `resume()` reverses it.
    `GameRunner.restart()` defers (`setTimeout 0`) a dispose of the current level and a `start` of
    the same path and options, and concurrent calls share one promise.
+   Entity movements (`goTo`, `rotateTo`, `scaleTo`, `fadeTo`) are `startTween` handles kept one per
+   kind in `Entity.movements`: a newer movement of the same kind, or `dispose()`, stops the older
+   one (no more updates, `onComplete` never runs, its promise resolves). `onComplete` runs only on
+   a real finish; non-positive or non-finite times become 1 ms.
 9. The state level boundary: `Router.start` calls `State._start(Config.state(null))` once, after
    `Config.setConfig` and before the first `startLevel`, which sets the history limit and runs the
    optional restore (`persist.slot`). `GameRunner.createNewLevel` calls `State._beginLevel()` right

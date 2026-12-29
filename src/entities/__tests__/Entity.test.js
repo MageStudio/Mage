@@ -17,6 +17,7 @@ jest.mock("../../core/universe", () => ({
 }));
 jest.mock("../../lib/easing", () => ({
     tweenTo: jest.fn(() => Promise.resolve()),
+    startTween: jest.fn(() => ({ promise: Promise.resolve(), stop: jest.fn() })),
 }));
 jest.mock("../../lib/meshUtils", () => ({
     isScene: jest.fn(() => false),
