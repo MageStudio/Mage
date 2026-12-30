@@ -7,6 +7,7 @@ Axes
 BUILTIN
 BaseScript
 Box
+Burst
 CONTROL_EVENTS
 Camera
 Color

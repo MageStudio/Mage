@@ -10,6 +10,7 @@ jest.mock("../../../lib/meshUtils", () => ({
 }));
 jest.mock("../../../images/Images", () => ({ get: jest.fn() }));
 jest.mock("../../../lib/easing", () => ({ tweenTo: jest.fn() }));
+jest.mock("../../../ui/index", () => ({ isLoadingScreenVisible: jest.fn(() => false) }));
 jest.mock("../../../core/Scene", () => ({
     add: jest.fn(),
     remove: jest.fn(),

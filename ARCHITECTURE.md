@@ -59,6 +59,14 @@ a single ES module.
   every copy. The sound's own volume (default 1, 0 to 1) lives in `Sound.volume`.
 - `src/fx/`: materials (water, ocean, mirror), scenery (sky, skybox), shaders, particles,
   post-processing.
+- `src/fx/particles/`: `Particles.ts` owns the effects (`PARTICLES` presets) and steps them once a frame
+  from `Level.render`. Every effect has `play({ position }?)` (`position` in world space; without it,
+  the effect's own place) and `stop()`. `Burst.ts` (preset `"burst"`) shows short bursts of pieces
+  through one `InstancedMesh` with one material, added straight to the THREE scene so moving the effect
+  leaves live pieces alone. Its maths is in `burstSimulation.ts` (no three import, injectable random). A
+  burst moves only through `Burst.step`, which `Particles.update` calls; `update` is left to `Universe`,
+  so pieces never run twice, and they freeze with the game. `stop()` lets live pieces finish; dispose,
+  and `Particles.dispose` on a level change, free the mesh, geometry and material.
 - `src/lib/`: shared helpers (math, uuid, colour, easing, feature detection, URL and query).
 - `src/env.ts`: reads engine settings such as `MAGE_ASSETS_BASE_URL` from the host page.
 - `config/index.js` and `config/rollup.main.js`: rollup configuration; the build output goes

@@ -10,6 +10,7 @@ jest.mock("../../../lib/meshUtils", () => ({
 }));
 jest.mock("../../../images/Images", () => ({ get: jest.fn() }));
 jest.mock("../../../lib/easing", () => ({ tweenTo: jest.fn() }));
+jest.mock("../../../ui/index", () => ({ isLoadingScreenVisible: jest.fn(() => false) }));
 jest.mock("../../../core/Scene", () => {
     // Stand-in for Scene + Universe: tracks which bodies are registered.
     const bodies = new Set();
