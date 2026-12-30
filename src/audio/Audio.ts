@@ -162,7 +162,13 @@ export class Audio {
 
         const pending = [...this.pendingPlays.values()];
         this.pendingPlays.clear();
-        pending.forEach(start => start());
+        pending.forEach(start => {
+            try {
+                start();
+            } catch (error) {
+                console.error(error);
+            }
+        });
     }
 
     private onPlayerActivation = (): void => {

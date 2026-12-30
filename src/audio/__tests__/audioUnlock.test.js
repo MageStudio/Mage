@@ -281,10 +281,45 @@ describe("Audio before the first tap", () => {
         expect(live().length).toBe(0);
     });
 
-    test("S8: a pause that does not suspend (audio: false) leaves the blocked state to the browser", () => {
-        Audio.gameSuspended = false;
+    test("a one-shot asked for while the game is paused is skipped, not queued for the resume", async () => {
+        tap("pointerdown");
+        await flush();
+        Audio.suspend();
+
         makeSound().play({});
+        makeSound().play(0.5);
+        Audio.resume();
+        await flush();
+
         expect(live().length).toBe(0);
+    });
+
+    test("a loop asked for while the game is paused starts once on the resume", async () => {
+        tap("pointerdown");
+        await flush();
+        Audio.suspend();
+
+        makeSound().play({ loop: true });
+        expect(live().length).toBe(0);
+
+        Audio.resume();
+        await flush();
+        expect(live().length).toBe(1);
+    });
+
+    test("one remembered start that throws does not drop the others", async () => {
+        const error = jest.spyOn(console, "error").mockImplementation(() => {});
+        const started = jest.fn();
+        Audio.deferPlay({}, () => {
+            throw new Error("boom");
+        });
+        Audio.deferPlay({}, started);
+
+        tap("pointerdown");
+        await flush();
+
+        expect(started).toHaveBeenCalledTimes(1);
+        error.mockRestore();
     });
 
     test("S9: leaving or restarting a level clears remembered loops, and the new level's loops start", async () => {

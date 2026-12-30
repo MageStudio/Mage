@@ -584,6 +584,13 @@ export default class Sound extends Entity {
             return false;
         }
 
+        // While the game is paused nothing starts. A loop is remembered and starts on the resume;
+        // a one-shot is skipped, so a burst of them doesn't play when the game continues.
+        if (Audio.gameSuspended) {
+            if (loop) Audio.deferPlay(this, start);
+            return false;
+        }
+
         // Before the player taps, the browser blocks sound. A one-shot asked for then is
         // skipped; looping music is remembered and starts, once, at the first tap.
         if (Audio.isBlocked()) {
