@@ -427,7 +427,10 @@ export class Physics extends EventDispatcher {
         const found: PhysicsElement[] = [];
         const visit = el =>
             (el.children || []).forEach(child => {
-                if (child._physicsDisabled && !(child.isPhysicsEnabled && child.isPhysicsEnabled())) {
+                if (
+                    child._physicsDisabled &&
+                    !(child.isPhysicsEnabled && child.isPhysicsEnabled())
+                ) {
                     found.push(child);
                 }
                 visit(child);
