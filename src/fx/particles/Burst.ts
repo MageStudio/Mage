@@ -252,6 +252,7 @@ export default class Burst extends ParticleEmitter {
         return this.particleConfig.size;
     }
 
+    // Only stored: Auto Emit is armed at construction, so turning it on later fires nothing.
     setAutoEmit(autoEmit: boolean): void {
         this.particleConfig.autoEmit = !!autoEmit;
     }

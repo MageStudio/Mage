@@ -101,7 +101,7 @@ describe("Burst setup", () => {
         expect(loaded.getParticleConfig()).toEqual(burst.getParticleConfig());
     });
 
-    test("every setting has a setter and a getter", () => {
+    test("S4: every setting has a setter and a getter", () => {
         const burst = new Burst();
         burst.setColor("#123456");
         burst.setForce(10);
@@ -121,7 +121,7 @@ describe("Burst setup", () => {
 });
 
 describe("playing", () => {
-    test("play() and emit() each show one burst of amount pieces at the world position", () => {
+    test("S1: play() and emit() each show one burst of amount pieces at the world position", () => {
         const burst = new Burst({ amount: 7 });
         burst.setPosition({ x: 1, y: 2, z: 3 });
 
@@ -133,7 +133,7 @@ describe("playing", () => {
         expect(meshOf(burst).count).toBe(14);
     });
 
-    test("play({ position }) shows it there without moving the effect; moving it later leaves live pieces", () => {
+    test("S2: play({ position }) shows it there without moving the effect; moving it later leaves live pieces", () => {
         const burst = new Burst();
         burst.play({ position: POS });
 
@@ -163,7 +163,7 @@ describe("playing", () => {
         expect(matrixOf(burst, 0)).toMatchObject({ x: 1, y: 1, z: 1 });
     });
 
-    test("three plays in the same frame give three full bursts", () => {
+    test("S3: three plays in the same frame give three full bursts", () => {
         const burst = new Burst({ amount: 12 });
         burst.play();
         burst.play();
@@ -171,7 +171,7 @@ describe("playing", () => {
         expect(meshOf(burst).count).toBe(36);
     });
 
-    test("three plays within 0.3 s give three full bursts", () => {
+    test("S3: three plays within 0.3 s give three full bursts", () => {
         const burst = new Burst({ amount: 12, lifetime: 0.5 });
         burst.play();
         burst.step(0.15);
@@ -181,7 +181,7 @@ describe("playing", () => {
         expect(burst.getLivePieces()).toBe(36);
     });
 
-    test("up to 10 live at once; the 11th removes the oldest", () => {
+    test("S3: up to 10 live at once; the 11th removes the oldest", () => {
         const burst = new Burst({ amount: 3 });
         for (let i = 0; i < 10; i++) burst.play({ position: { x: i, y: 0, z: 0 } });
         expect(meshOf(burst).count).toBe(30);
@@ -191,7 +191,7 @@ describe("playing", () => {
         expect(matrixOf(burst, 29).x).toBe(100);
     });
 
-    test("changing Amount, Force and Colour changes the next burst", () => {
+    test("S4: changing Amount, Force and Colour changes the next burst", () => {
         const burst = new Burst({ amount: 4, force: 0, fall: 0 });
         burst.play();
         burst.setAmount(9);
