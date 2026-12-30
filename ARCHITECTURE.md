@@ -48,7 +48,10 @@ a single ES module.
   entity labels (`labels.ts`): `Entity.setLabel` creates a DOM label in a `.mage-labels` layer
   (first child of `.mage-hud`) that `UI.updateLabels(camera)` projects every frame. Buttons and labels
   also report `press`/`release` (shared pointer and keyboard sources, released on leave, cancel, hide,
-  remove, blur, hidden document and edit mode) and answer `isPressed()`; `UI.clear()` drops held
+  remove, blur, hidden document and edit mode) and answer `isPressed()`. A definition's `showOn`
+  (`all`, `touch`, `no-touch`; unknown means `all`) is applied in `applyVisibility()`; edit mode
+  ignores it. `device.ts` holds it, and `UI.isTouchDevice()` is `matchMedia("(pointer: coarse)")`
+  read on demand. `UI.clear()` drops held
   state without calling `release` handlers.
 - `src/scripts/`: `BaseScript.ts`, `StaticScript.ts`, `Scripts.ts` and `src/scripts/builtin/`.
 - `src/lights/`, `src/materials/`, `src/models/`, `src/images/`, `src/audio/`, `src/video/`,
