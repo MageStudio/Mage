@@ -36,7 +36,12 @@ import {
 } from "../lib/constants";
 import Universe from "../core/universe";
 import Physics from "../physics";
-import { DEFAULT_ANGULAR_VELOCITY, DEFAULT_LINEAR_VELOCITY } from "../physics/constants";
+import {
+    COLLIDER_TYPES,
+    DEFAULT_ANGULAR_VELOCITY,
+    DEFAULT_LINEAR_VELOCITY,
+    TRIGGER_COLLIDER_TYPES,
+} from "../physics/constants";
 
 import {
     extractBoundingBox,
@@ -84,6 +89,8 @@ export interface PhysicsOptions {
     mass?: number;
     colliderType?: string;
     collisionVariant?: string;
+    // A trigger area: things pass through, scripts hear enter and leave events.
+    trigger?: boolean;
     [key: string]: any;
 }
 
@@ -174,6 +181,8 @@ export default class Element extends Entity {
     declare armature: Object3D;
     declare collisionVariants: Record<string, CollisionHull[]>;
     declare _physicsEnabled: boolean;
+    // true after disablePhysics(), until physics is enabled again
+    declare _physicsDisabled: boolean;
     declare angularVelocity: { x: number; y: number; z: number };
     declare linearVelocity: { x: number; y: number; z: number };
     declare materialType: string;
@@ -595,8 +604,20 @@ export default class Element extends Entity {
         return key ? this.physicsState.get(key) : this.physicsState;
     }
 
-    enablePhysics(options: EnablePhysicsOptions = {}): void {
-        const { deferPhysics = false, ...physicsOptions } = options;
+    /**
+     * Enable physics. The options replace the stored ones; called with no arguments after
+     * `disablePhysics()`, it reuses the options stored at that time instead. A first-time
+     * call with no arguments uses the defaults.
+     */
+    enablePhysics(options?: EnablePhysicsOptions): void {
+        const reuse = options === undefined && this._physicsDisabled;
+        this._physicsDisabled = false;
+        const { deferPhysics = false, ...physicsOptions } = reuse
+            ? { ...this.physicsOptions }
+            : options || {};
+        // The solid body this element belonged to, in case it now becomes a trigger.
+        const previousRoot =
+            this.isPhysicsEnabled() && !this.isTrigger() ? Physics.topmostPhysicsRoot(this) : null;
         this.setPhysicsOptions(physicsOptions);
         this._physicsEnabled = true;
 
@@ -608,12 +629,44 @@ export default class Element extends Entity {
         // path (realizeElement → realizeSubtree), so a runtime-enabled collider
         // is placed and sized identically to an imported one.
         if (!deferPhysics && Config.physics().enabled) {
-            Physics.realizeElement(this);
+            Physics.realizeElement(this, previousRoot);
         }
+    }
+
+    /**
+     * Switch this element's collider off. Visuals, children and physics options stay as
+     * they are, so `enablePhysics()` can switch it on again. What was inside a trigger
+     * leaves it, a disabled element that was inside a trigger leaves too, and the
+     * compound the element belonged to is rebuilt without it. Does nothing when physics
+     * is not enabled on this element.
+     */
+    disablePhysics(): void {
+        if (!this.isPhysicsEnabled()) return;
+
+        const wasTrigger = this.isTrigger();
+        const root = Physics.topmostPhysicsRoot(this);
+
+        this._physicsEnabled = false;
+        this._physicsDisabled = true;
+
+        Physics.disableElement(this, root, wasTrigger);
     }
 
     isPhysicsEnabled(): boolean {
         return !!this._physicsEnabled;
+    }
+
+    /**
+     * True when this element is a trigger area: physics is enabled, the `trigger`
+     * option is on and the collider is a box, a sphere or a model shape (no collider
+     * type means box). With any other collider the option has no effect.
+     */
+    isTrigger(): boolean {
+        if (!this.isPhysicsEnabled()) return false;
+
+        const { trigger, colliderType = COLLIDER_TYPES.BOX } = this.physicsOptions || {};
+
+        return !!trigger && TRIGGER_COLLIDER_TYPES.includes(colliderType);
     }
 
     // Reparenting changes which compound body a collider belongs to (a child
@@ -1346,7 +1399,7 @@ export default class Element extends Entity {
 
     setPosition(where: Vector3Like): void {
         super.setPosition(where);
-        if (Physics.hasElement(this)) {
+        if (Physics.hasElement(this) && !this.isTrigger()) {
             Physics.setElementPosition(this, this.getPosition());
         } else {
             // Not a realized body itself — but possibly a compound member whose
@@ -1358,7 +1411,7 @@ export default class Element extends Entity {
 
     setRotation(how: Vector3Like): void {
         super.setRotation(how);
-        if (Physics.hasElement(this)) {
+        if (Physics.hasElement(this) && !this.isTrigger()) {
             const quaternion = this.getQuaternion();
             Physics.setElementQuaternion(this, {
                 x: quaternion.x,
@@ -1373,7 +1426,7 @@ export default class Element extends Entity {
 
     setQuaternion({ x, y, z, w }: QuaternionLike): void {
         super.setQuaternion({ x, y, z, w });
-        if (Physics.hasElement(this)) {
+        if (Physics.hasElement(this) && !this.isTrigger()) {
             Physics.setElementQuaternion(this, { x, y, z, w });
         } else {
             Physics.updateCompoundMember(this);

@@ -368,7 +368,14 @@ export class Importer {
     static hasPhysicsEnabledAncestor(element: any): boolean {
         let current = element.getParent && element.getParent();
         while (current) {
-            if (current.isPhysicsEnabled && current.isPhysicsEnabled()) return true;
+            // A trigger is not a solid body: what is under it doesn't weld to it.
+            if (
+                current.isPhysicsEnabled &&
+                current.isPhysicsEnabled() &&
+                !(current.isTrigger && current.isTrigger())
+            ) {
+                return true;
+            }
             current = current.getParent ? current.getParent() : null;
         }
         return false;
@@ -382,7 +389,9 @@ export class Importer {
             if (!elementData.physics?.options) continue;
             const element = Universe.getByUUID(elementData.uuid) as Element;
             if (!element || !element.isPhysicsEnabled()) continue;
-            if (Importer.hasPhysicsEnabledAncestor(element)) continue;
+            // A trigger gets its own shape under any parent.
+            const isTrigger = element.isTrigger && element.isTrigger();
+            if (!isTrigger && Importer.hasPhysicsEnabledAncestor(element)) continue;
             // Contain per-element realize failures (e.g. an invalid standalone
             // NONE collider): surface them loudly, but don't let one bad object
             // abort physics for the entire level.

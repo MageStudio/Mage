@@ -31,6 +31,14 @@ export const COLLIDER_TYPES = {
     NONE: "NONE",
 };
 
+// The collider types that can be a trigger area. PLAYER, VEHICLE and NONE ignore the
+// `trigger` option. A missing colliderType means BOX.
+export const TRIGGER_COLLIDER_TYPES = [
+    COLLIDER_TYPES.BOX,
+    COLLIDER_TYPES.SPHERE,
+    COLLIDER_TYPES.MODEL_SHAPE,
+];
+
 // Upper bound on the vertices of a single hull. Convex-vs-convex narrowphase is
 // linear in vertex count, so an unreduced 5k-vertex hull is a performance bug.
 // Bullet's btShapeHull reduces to this in the worker.

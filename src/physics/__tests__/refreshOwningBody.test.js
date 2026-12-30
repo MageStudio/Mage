@@ -85,7 +85,11 @@ describe("Physics.refreshOwningBody", () => {
 
         const calls = Physics.worker.postMessage.mock.calls.map(c => c[0]);
         // Old body torn down, new compound realized in its place.
-        expect(calls[1]).toEqual({ event: PHYSICS_EVENTS.ELEMENT.DISPOSE, uuid: "platform" });
+        expect(calls[1]).toEqual({
+            event: PHYSICS_EVENTS.ELEMENT.DISPOSE,
+            uuid: "platform",
+            reason: "rebuild",
+        });
         expect(calls[2].event).toBe(PHYSICS_EVENTS.ADD.COMPOUND);
         const slatShape = calls[2].shapes.find(s => s.childUuid === "slat");
         expect(near(slatShape.length, 0.5)).toBe(true);
@@ -125,7 +129,11 @@ describe("Physics.refreshOwningBody", () => {
         jest.runAllTimers();
 
         const calls = Physics.worker.postMessage.mock.calls.map(c => c[0]);
-        expect(calls[0]).toEqual({ event: PHYSICS_EVENTS.ELEMENT.DISPOSE, uuid: "lonely" });
+        expect(calls[0]).toEqual({
+            event: PHYSICS_EVENTS.ELEMENT.DISPOSE,
+            uuid: "lonely",
+            reason: "rebuild",
+        });
         // Re-added through the single-body path (realizeSubtree → add).
         expect(calls).toHaveLength(2);
         expect(calls[1].uuid).toBe("lonely");

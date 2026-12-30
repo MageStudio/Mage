@@ -69,6 +69,24 @@ export interface PhysicsShape {
     [key: string]: any;
 }
 
+export interface TriggerTransform {
+    position: Vec3Like;
+    quaternion: QuaternionLike;
+    scale: Vec3Like;
+}
+
+export type DisposeReason = "destroy" | "disable" | "rebuild";
+
+const TRIGGER_EVENTS = [PHYSICS_EVENTS.ELEMENT.TRIGGER.ENTER, PHYSICS_EVENTS.ELEMENT.TRIGGER.LEAVE];
+
+// World scale read back from a rotated matrix differs by ~1e-16 between reads.
+const sameScale = (a: Vec3Like, b: Vec3Like) =>
+    ["x", "y", "z"].every(
+        axis => Math.abs(a[axis] - b[axis]) <= 1e-6 * Math.max(1, Math.abs(b[axis])),
+    );
+const sameVec = (a: Vec3Like, b: Vec3Like) => a.x === b.x && a.y === b.y && a.z === b.z;
+const sameQuat = (a: QuaternionLike, b: QuaternionLike) => sameVec(a, b) && a.w === b.w;
+
 export class Physics extends EventDispatcher {
     declare elements: string[];
     declare isWorkerReady: boolean;
@@ -77,10 +95,21 @@ export class Physics extends EventDispatcher {
     declare refreshTimer: ReturnType<typeof setTimeout> | null;
     declare worker: Worker;
     declare workerReady: boolean;
+    // Trigger areas: the world transform last sent to the worker, by uuid.
+    declare triggerSent: Map<string, TriggerTransform>;
+    // Compound members moved by a script (SET.CHILD_TRANSFORM), with the uuid of their root.
+    declare movedMembers: Map<string, string>;
+    // Trigger events that arrived before the level's onStart() ran.
+    declare triggerEventsHeld: boolean;
+    declare heldTriggerEvents: PhysicsMessage[];
 
     constructor() {
         super();
         this.elements = [];
+        this.triggerSent = new Map();
+        this.movedMembers = new Map();
+        this.triggerEventsHeld = false;
+        this.heldTriggerEvents = [];
         this.isWorkerReady = false;
         this.state = PHYSICS_STATES.READY;
         // Debounce state for refreshOwningBody.
@@ -141,6 +170,10 @@ export class Physics extends EventDispatcher {
         }
         this.pendingRefreshRoots = new Map();
         this.workerReady = false;
+        this.triggerSent = new Map();
+        this.movedMembers = new Map();
+        this.triggerEventsHeld = false;
+        this.heldTriggerEvents = [];
 
         if (Config.physics().enabled) {
             this.state = PHYSICS_STATES.TERMINATING;
@@ -240,6 +273,8 @@ export class Physics extends EventDispatcher {
             type: PHYSICS_EVENTS.UPDATE,
             dt,
         });
+
+        this.syncTriggers();
     };
 
     handleTerminateEvent = () => {
@@ -265,7 +300,22 @@ export class Physics extends EventDispatcher {
         }
     };
 
-    handleDispatchEvent = ({ uuid, eventData, eventName }: PhysicsMessage) => {
+    handleDispatchEvent = (message: PhysicsMessage) => {
+        const { eventName } = message;
+
+        if (TRIGGER_EVENTS.includes(eventName)) {
+            // The worker is being torn down: this event belongs to the previous level.
+            if (this.isTerminating()) return;
+            // Until the level's onStart() has run, scripts have no listeners yet.
+            if (this.triggerEventsHeld) {
+                this.heldTriggerEvents.push(message);
+            } else {
+                this.dispatchTriggerEvent(message);
+            }
+            return;
+        }
+
+        const { uuid, eventData } = message;
         const element = Universe.getByUUID(uuid);
         if (element) {
             element.dispatchEvent({
@@ -275,19 +325,127 @@ export class Physics extends EventDispatcher {
         }
     };
 
+    // Enter and leave events carry the entity that came or went. `other` is null
+    // when that entity no longer exists (it was destroyed); `otherUuid` is always set.
+    dispatchTriggerEvent = ({ uuid, eventData, eventName }: PhysicsMessage) => {
+        const element = Universe.getByUUID(uuid);
+        if (!element) return;
+
+        const otherUuid = eventData && eventData.otherUuid;
+        const other = (otherUuid !== undefined && Universe.getByUUID(otherUuid)) || null;
+
+        element.dispatchEvent({
+            type: eventName,
+            data: { other, otherUuid },
+        });
+    };
+
+    // From now on trigger events wait (in order) until releaseTriggerEvents().
+    holdTriggerEvents(): void {
+        this.triggerEventsHeld = true;
+        this.heldTriggerEvents = [];
+    }
+
+    // Deliver what was held, in order, then deliver new events right away.
+    releaseTriggerEvents(): void {
+        this.triggerEventsHeld = false;
+        const held = this.heldTriggerEvents;
+        this.heldTriggerEvents = [];
+        held.forEach(message => {
+            // One failing listener must not drop the events after it.
+            try {
+                this.dispatchTriggerEvent(message);
+            } catch (error) {
+                console.error("[Mage] A trigger event listener threw:", error);
+            }
+        });
+    }
+
     disposeElement(element: PhysicsElement): void {
-        if (Config.physics().enabled && this.hasElement(element)) {
+        if (!Config.physics().enabled) return;
+
+        if (this.hasElement(element)) {
             const uuid = element.uuid();
 
             this.removeElement(element);
+            this.triggerSent.delete(uuid);
+            this.forgetMovedMembers(uuid);
             this.worker.postMessage({
                 event: PHYSICS_EVENTS.ELEMENT.DISPOSE,
                 uuid,
+                reason: "destroy",
+            });
+        } else if (this.movedMembers.has(element.uuid())) {
+            // A compound member a script moved has no body of its own, but a
+            // trigger may count it as inside: tell the worker it is gone.
+            const uuid = element.uuid();
+
+            this.movedMembers.delete(uuid);
+            this.worker.postMessage({
+                event: PHYSICS_EVENTS.ELEMENT.DISPOSE,
+                uuid,
+                reason: "destroy",
             });
         }
     }
 
+    // Drop the moved-member records of a root that is gone for good.
+    forgetMovedMembers(rootUuid: string): void {
+        this.movedMembers.forEach((root, member) => {
+            if (root === rootUuid) this.movedMembers.delete(member);
+        });
+    }
+
+    // A trigger area, as opposed to a solid collider.
+    isTriggerElement(element: PhysicsElement): boolean {
+        return !!(element && element.isTrigger && element.isTrigger());
+    }
+
+    // Physics enabled and not a trigger: takes part in a solid body.
+    isSolidCollider(element: PhysicsElement): boolean {
+        return (
+            !!(element && element.isPhysicsEnabled && element.isPhysicsEnabled()) &&
+            !this.isTriggerElement(element)
+        );
+    }
+
+    // Trigger elements in `root`'s subtree, `root` itself included when asked.
+    collectTriggers(root: PhysicsElement, includeRoot = false): PhysicsElement[] {
+        const found: PhysicsElement[] = [];
+        const visit = (el, isRoot) => {
+            if ((includeRoot || !isRoot) && this.isTriggerElement(el)) found.push(el);
+            (el.children || []).forEach(child => visit(child, false));
+        };
+        visit(root, true);
+        return found;
+    }
+
+    // Descendants of `root` whose collider was switched off with disablePhysics(). They
+    // have no shape, but their meshes must stay out of the measurement of every collider
+    // around them: switching a collider off does not make its volume part of a neighbour.
+    collectDisabled(root: PhysicsElement): PhysicsElement[] {
+        const found: PhysicsElement[] = [];
+        const visit = el =>
+            (el.children || []).forEach(child => {
+                if (
+                    child._physicsDisabled &&
+                    !(child.isPhysicsEnabled && child.isPhysicsEnabled())
+                ) {
+                    found.push(child);
+                }
+                visit(child);
+            });
+        visit(root);
+        return found;
+    }
+
     add(element: PhysicsElement, options: PhysicsAddOptions = {}): void {
+        // A trigger is never a solid body, whoever asks.
+        if (Config.physics().enabled && this.isTriggerElement(element)) {
+            this.realizeTrigger(element);
+            return;
+        }
+
         if (Config.physics().enabled) {
             if (options.colliderType === COLLIDER_TYPES.NONE) {
                 // NONE only makes sense as the shapeless frame of a compound —
@@ -315,8 +473,17 @@ export class Physics extends EventDispatcher {
             } = options;
 
             const uuid = element.uuid();
+            // A trigger, or a collider switched off, below this element is not part of its collider.
+            const triggerBodies = new Set(
+                [...this.collectTriggers(element), ...this.collectDisabled(element)].map(t =>
+                    t.getBody(),
+                ),
+            );
             const description: Record<string, any> = {
-                ...mapColliderTypeToDescription(colliderType)(element),
+                ...mapColliderTypeToDescription(colliderType)(
+                    element,
+                    triggerBodies.size ? triggerBodies : undefined,
+                ),
                 ...rest,
             };
 
@@ -342,7 +509,8 @@ export class Physics extends EventDispatcher {
         const collected: PhysicsElement[] = [];
         const walk = element => {
             (element.children || []).forEach(child => {
-                if (child.isPhysicsEnabled && child.isPhysicsEnabled()) {
+                // A trigger is not part of the solid body, but its children still are.
+                if (this.isSolidCollider(child)) {
                     collected.push(child);
                 }
                 walk(child);
@@ -578,6 +746,12 @@ export class Physics extends EventDispatcher {
         if (!Config.physics().enabled) return;
         if (this.hasElement(root)) return;
 
+        // A trigger never joins a solid body: it is its own thing, whatever is above it.
+        if (this.isTriggerElement(root)) {
+            this.realizeTrigger(root);
+            return;
+        }
+
         const descendants = this.collectPhysicsSubtree(root);
         const rootType = (root.getPhysicsOptions() || {}).colliderType || COLLIDER_TYPES.BOX;
 
@@ -613,7 +787,13 @@ export class Physics extends EventDispatcher {
         // shape — the worker's childMap carries no positional assumptions, so
         // skipping any of them (including the root) is safe.
         const colliders = [root, ...descendants];
-        const colliderBodies = colliders.map(c => c.getBody());
+        // Trigger areas below the root are measured out of every shape, like the
+        // other colliders' bodies are.
+        const colliderBodies = [
+            ...colliders.map(c => c.getBody()),
+            ...this.collectTriggers(root).map(t => t.getBody()),
+            ...this.collectDisabled(root).map(t => t.getBody()),
+        ];
         const shaped = colliders.filter(
             element => (element.getPhysicsOptions() || {}).colliderType !== COLLIDER_TYPES.NONE,
         );
@@ -676,11 +856,20 @@ export class Physics extends EventDispatcher {
     // Walk from `element` up its parent chain (inclusive) and return the topmost
     // physics-enabled ancestor — the root whose compound body owns element's
     // collider — or null if element is under no physics umbrella.
+    // A trigger is never part of another body: for it, the root is itself.
     topmostPhysicsRoot(element: PhysicsElement): PhysicsElement | null {
+        if (this.isTriggerElement(element)) return element;
+
+        return this.solidRootOf(element);
+    }
+
+    // Like topmostPhysicsRoot, but only solid colliders count, also for a trigger
+    // `element`: the solid body its position in the hierarchy would belong to.
+    solidRootOf(element: PhysicsElement): PhysicsElement | null {
         let root = null;
         let current = element;
         while (current) {
-            if (current.isPhysicsEnabled && current.isPhysicsEnabled()) root = current;
+            if (this.isSolidCollider(current)) root = current;
             current = current.getParent ? current.getParent() : null;
         }
         return root;
@@ -692,11 +881,7 @@ export class Physics extends EventDispatcher {
     collectRootsInSubtree(element: PhysicsElement): PhysicsElement[] {
         const roots: PhysicsElement[] = [];
         const visit = el => {
-            if (
-                el.isPhysicsEnabled &&
-                el.isPhysicsEnabled() &&
-                this.topmostPhysicsRoot(el) === el
-            ) {
+            if (this.isSolidCollider(el) && this.solidRootOf(el) === el) {
                 roots.push(el);
             }
             (el.children || []).forEach(visit);
@@ -708,22 +893,37 @@ export class Physics extends EventDispatcher {
     // Already-realized bodies whose element sits inside `element`'s subtree
     // (inclusive) — independent roots that travel with a moved subtree and whose
     // bodies are therefore stale after the move.
+    // Triggers are not part of a solid body, so they are left out (their children
+    // are not): see realizedTriggersInSubtree.
     realizedRootsInSubtree(element: PhysicsElement): PhysicsElement[] {
         const found: PhysicsElement[] = [];
         const visit = el => {
-            if (el.uuid && this.elements.includes(el.uuid())) found.push(el);
+            if (el.uuid && this.elements.includes(el.uuid()) && !this.isTriggerElement(el)) {
+                found.push(el);
+            }
             (el.children || []).forEach(visit);
         };
         visit(element);
         return found;
     }
 
+    // Already-realized trigger areas in `element`'s subtree (inclusive).
+    realizedTriggersInSubtree(element: PhysicsElement): PhysicsElement[] {
+        return this.collectTriggers(element, true).filter(trigger =>
+            this.elements.includes(trigger.uuid()),
+        );
+    }
+
     // Tear down a realized body by uuid (its compound or single body) without
     // needing the element instance — used when reconciling reparents.
-    disposeByUuid(uuid: string): void {
+    // `reason` tells the worker what happens next: "rebuild" for a body that is built
+    // again right away (triggers keep who is inside), "disable" or "destroy" otherwise.
+    disposeByUuid(uuid: string, reason: DisposeReason = "destroy"): void {
         if (!this.worker || !this.elements.includes(uuid)) return;
         this.elements.splice(this.elements.indexOf(uuid), 1);
-        this.worker.postMessage({ event: PHYSICS_EVENTS.ELEMENT.DISPOSE, uuid });
+        this.triggerSent.delete(uuid);
+        if (reason !== "rebuild") this.forgetMovedMembers(uuid);
+        this.worker.postMessage({ event: PHYSICS_EVENTS.ELEMENT.DISPOSE, uuid, reason });
     }
 
     // Rebuild the realized body owning `element`'s collider after a change that
@@ -740,9 +940,33 @@ export class Physics extends EventDispatcher {
     refreshOwningBody(element: PhysicsElement): void {
         if (!Config.physics().enabled || !this.worker) return;
 
-        const root = this.topmostPhysicsRoot(element);
-        if (!root || !this.elements.includes(root.uuid())) return;
+        const roots: PhysicsElement[] = [];
+        // For a trigger element the solid root above it counts too: the solid colliders
+        // below the trigger are part of that body, and their baked sizes go stale.
+        [this.topmostPhysicsRoot(element), this.solidRootOf(element)].forEach(owner => {
+            if (owner && this.elements.includes(owner.uuid()) && !roots.includes(owner)) {
+                roots.push(owner);
+            }
+        });
 
+        // A trigger is sized out of its own geometry and its ancestors' scale, so the
+        // triggers below this element and the ones above it are stale too.
+        const triggers = this.collectTriggers(element, true);
+        let ancestor = element.getParent ? element.getParent() : null;
+        while (ancestor) {
+            if (this.isTriggerElement(ancestor)) triggers.push(ancestor);
+            ancestor = ancestor.getParent ? ancestor.getParent() : null;
+        }
+        triggers.forEach(trigger => {
+            if (this.elements.includes(trigger.uuid()) && !roots.includes(trigger)) {
+                roots.push(trigger);
+            }
+        });
+
+        roots.forEach(root => this.scheduleRefresh(root));
+    }
+
+    scheduleRefresh(root: PhysicsElement): void {
         this.pendingRefreshRoots.set(root.uuid(), root);
 
         if (this.refreshTimer !== null) return;
@@ -751,7 +975,10 @@ export class Physics extends EventDispatcher {
             const roots = this.pendingRefreshRoots;
             this.pendingRefreshRoots = new Map();
             roots.forEach(pendingRoot => {
-                this.disposeByUuid(pendingRoot.uuid());
+                // Gone or switched off since the change was noticed.
+                if (pendingRoot.isDisposed && pendingRoot.isDisposed()) return;
+                if (pendingRoot.isPhysicsEnabled && !pendingRoot.isPhysicsEnabled()) return;
+                this.disposeByUuid(pendingRoot.uuid(), "rebuild");
                 this.realizeSubtree(pendingRoot);
             });
         }, 0);
@@ -768,7 +995,9 @@ export class Physics extends EventDispatcher {
     updateCompoundMember(element: PhysicsElement): void {
         if (!Config.physics().enabled || !this.worker) return;
 
-        const root = this.topmostPhysicsRoot(element);
+        // The solid body the member is welded to; for a trigger element that is the solid
+        // root above it, whose solid descendants move with the trigger.
+        const root = this.solidRootOf(element);
         if (!root || root === element || !this.elements.includes(root.uuid())) return;
         if (this.pendingRefreshRoots.has(root.uuid())) return;
 
@@ -779,9 +1008,14 @@ export class Physics extends EventDispatcher {
 
         // Siblings are measured out of each member's geometry exactly as at build
         // time, so the placement matches what a rebuild would have produced.
-        const colliderBodies = [root, ...this.collectPhysicsSubtree(root)].map(c => c.getBody());
+        const colliderBodies = [
+            root,
+            ...this.collectPhysicsSubtree(root),
+            ...this.collectTriggers(root),
+            ...this.collectDisabled(root),
+        ].map(c => c.getBody());
         const moved = [
-            ...(element.isPhysicsEnabled && element.isPhysicsEnabled() ? [element] : []),
+            ...(this.isSolidCollider(element) ? [element] : []),
             ...this.collectPhysicsSubtree(element),
         ].filter(member => (member.getPhysicsOptions() || {}).colliderType !== COLLIDER_TYPES.NONE);
 
@@ -805,6 +1039,10 @@ export class Physics extends EventDispatcher {
 
         if (children.length === 0) return;
 
+        // The worker counts a moved member as a visitor: remember them, so one that
+        // is destroyed can be reported even though it has no body of its own.
+        children.forEach(child => this.movedMembers.set(child.uuid, root.uuid()));
+
         this.worker.postMessage({
             event: PHYSICS_EVENTS.ELEMENT.SET.CHILD_TRANSFORM,
             uuid: root.uuid(),
@@ -821,17 +1059,199 @@ export class Physics extends EventDispatcher {
     // root is rebuilt through the same world-space path as import — so a
     // runtime-enabled collider aligns with its geometry regardless of scale,
     // rotation, offset, or nesting, exactly like an imported one.
-    realizeElement(element: PhysicsElement): void {
+    //
+    // A trigger is the exception: it always is its own root. `previousRoot` is the
+    // solid root the element belonged to before it became a trigger, if any.
+    realizeElement(element: PhysicsElement, previousRoot: PhysicsElement | null = null): void {
         if (!Config.physics().enabled || !this.worker) return;
+
+        if (this.isTriggerElement(element)) {
+            // Solid bodies the element was part of, or now sits under, are stale: they
+            // are built again without it. Dispose them before the trigger is added.
+            const stale = new Map<string, PhysicsElement>();
+            const owner = this.solidRootOf(element);
+            [previousRoot, owner].forEach(root => {
+                if (root && root !== element) stale.set(root.uuid(), root);
+            });
+
+            this.disposeByUuid(element.uuid(), "rebuild");
+            stale.forEach(root => this.disposeByUuid(root.uuid(), "rebuild"));
+
+            this.realizeSubtree(element);
+
+            if (previousRoot === element) {
+                this.collectRootsInSubtree(element).forEach(el => this.realizeSubtree(el));
+            }
+            stale.forEach(root => {
+                if (this.isSolidCollider(root)) this.realizeSubtree(root);
+            });
+            return;
+        }
 
         const root = this.topmostPhysicsRoot(element) || element;
 
         // Tear down every already-realized body in the root's subtree (the root's
         // own stale body, plus any independent bodies now folded into its
         // compound), then rebuild the root from the current hierarchy.
-        this.realizedRootsInSubtree(root).forEach(el => this.disposeByUuid(el.uuid()));
-        this.disposeByUuid(root.uuid());
+        this.realizedRootsInSubtree(root).forEach(el => this.disposeByUuid(el.uuid(), "rebuild"));
+        this.disposeByUuid(root.uuid(), "rebuild");
         this.realizeSubtree(root);
+
+        // Triggers below (their ignore list) and above (their measured size) changed.
+        const triggers = this.collectTriggers(element);
+        let ancestor = element.getParent ? element.getParent() : null;
+        while (ancestor) {
+            if (this.isTriggerElement(ancestor)) triggers.push(ancestor);
+            ancestor = ancestor.getParent ? ancestor.getParent() : null;
+        }
+        triggers
+            .filter(trigger => this.elements.includes(trigger.uuid()))
+            .forEach(trigger => {
+                this.disposeByUuid(trigger.uuid(), "rebuild");
+                this.realizeSubtree(trigger);
+            });
+    }
+
+    // Switch `element`'s collider off. `root` is the root of the body it belonged to
+    // (its own uuid for a trigger), read before the element stopped being physics-enabled.
+    // Things that were inside a trigger that is switched off leave; so does a switched-off
+    // visitor. What stays is rebuilt without the element.
+    disableElement(element: PhysicsElement, root: PhysicsElement | null, wasTrigger: boolean) {
+        if (!Config.physics().enabled || !this.worker || !root) return;
+
+        const uuid = element.uuid();
+        this.pendingRefreshRoots.delete(uuid);
+
+        if (wasTrigger) {
+            this.disposeByUuid(uuid, "disable");
+            return;
+        }
+
+        if (!this.elements.includes(root.uuid())) return;
+
+        if (root === element) {
+            // Its physics children lose the body they were welded to: each becomes
+            // a body of its own.
+            this.disposeByUuid(uuid, "disable");
+            this.collectRootsInSubtree(element).forEach(el => this.realizeSubtree(el));
+            return;
+        }
+
+        // A compound member: the rest of the compound is built again without it.
+        if (this.movedMembers.has(uuid)) {
+            this.movedMembers.delete(uuid);
+            this.worker.postMessage({
+                event: PHYSICS_EVENTS.ELEMENT.DISPOSE,
+                uuid,
+                reason: "disable",
+            });
+        }
+        this.pendingRefreshRoots.delete(root.uuid());
+        this.disposeByUuid(root.uuid(), "rebuild");
+        this.realizeSubtree(root);
+    }
+
+    /**
+     * Realize `element` as a trigger area: a collider things pass through. It gets
+     * its own shapes (the same ones a solid collider would have), in its own world
+     * frame, and is moved by `syncTriggers` when its world transform changes.
+     */
+    realizeTrigger(element: PhysicsElement): void {
+        if (!Config.physics().enabled || !this.worker) return;
+        if (this.hasElement(element)) return;
+
+        const body = element.getBody();
+        body.updateWorldMatrix(true, true);
+
+        const position = body.getWorldPosition(new Vector3());
+        const quaternion = body.getWorldQuaternion(new Quaternion());
+        const scale = body.getWorldScale(new Vector3());
+        const invQuaternion = quaternion.clone().invert();
+
+        // Physics-enabled things below the trigger have their own colliders.
+        const below = (root => {
+            const found: PhysicsElement[] = [];
+            const visit = el =>
+                (el.children || []).forEach(child => {
+                    if (child.isPhysicsEnabled && child.isPhysicsEnabled()) found.push(child);
+                    visit(child);
+                });
+            visit(root);
+            return found;
+        })(element);
+        const excluded = [element, ...below, ...this.collectDisabled(element)].map(el =>
+            el.getBody(),
+        );
+
+        const shapes = this.buildCompoundShapes(element, position, invQuaternion, excluded);
+        if (shapes.length === 0) return;
+
+        // The bodies its ancestors belong to: a trigger doesn't report them as visitors.
+        const ignore: string[] = [];
+        let ancestor = element.getParent ? element.getParent() : null;
+        while (ancestor) {
+            if (this.isSolidCollider(ancestor)) ignore.push(ancestor.uuid());
+            ancestor = ancestor.getParent ? ancestor.getParent() : null;
+        }
+
+        const transform = {
+            position: { x: position.x, y: position.y, z: position.z },
+            quaternion: { x: quaternion.x, y: quaternion.y, z: quaternion.z, w: quaternion.w },
+            scale: { x: scale.x, y: scale.y, z: scale.z },
+        };
+
+        this.storeElement(element, element.getPhysicsOptions());
+        this.triggerSent.set(element.uuid(), transform);
+
+        this.worker.postMessage({
+            event: PHYSICS_EVENTS.ADD.TRIGGER,
+            uuid: element.uuid(),
+            position: transform.position,
+            quaternion: transform.quaternion,
+            shapes,
+            ignore,
+        });
+    }
+
+    // Once per physics update: a trigger whose world position or rotation changed since
+    // the last message moves in the worker too. This catches every way an element can
+    // move (scripts, animations, a parent, a physics-driven parent). A changed world
+    // scale needs new shapes, so that rebuilds the trigger instead.
+    syncTriggers(): void {
+        if (this.triggerSent.size === 0 || !this.worker) return;
+
+        this.triggerSent.forEach((last, uuid) => {
+            const element = Universe.getByUUID(uuid) as PhysicsElement;
+            if (!element || this.pendingRefreshRoots.has(uuid)) return;
+
+            const body = element.getBody();
+            body.updateWorldMatrix(true, false);
+            const position = body.getWorldPosition(new Vector3());
+            const quaternion = body.getWorldQuaternion(new Quaternion());
+            const scale = body.getWorldScale(new Vector3());
+
+            if (!sameScale(scale, last.scale)) {
+                this.scheduleRefresh(element);
+                return;
+            }
+
+            if (sameVec(position, last.position) && sameQuat(quaternion, last.quaternion)) return;
+
+            last.position = { x: position.x, y: position.y, z: position.z };
+            last.quaternion = {
+                x: quaternion.x,
+                y: quaternion.y,
+                z: quaternion.z,
+                w: quaternion.w,
+            };
+
+            this.worker.postMessage({
+                event: PHYSICS_EVENTS.ELEMENT.SET.TRIGGER_TRANSFORM,
+                uuid,
+                position: last.position,
+                quaternion: last.quaternion,
+            });
+        });
     }
 
     // Reconcile compound bodies after `element` was reparented away from
@@ -857,8 +1277,13 @@ export class Physics extends EventDispatcher {
         // Independent bodies that travelled inside the moved subtree are stale.
         this.realizedRootsInSubtree(element).forEach(el => disposeUuids.add(el.uuid()));
 
+        // So are the triggers: their place, their ancestors' scale and the bodies
+        // they ignore all changed.
+        this.realizedTriggersInSubtree(element).forEach(el => disposeUuids.add(el.uuid()));
+        this.collectTriggers(element, true).forEach(wantRealize);
+
         // The root of the position element left loses element's colliders.
-        const oldRoot = oldParent ? this.topmostPhysicsRoot(oldParent) : null;
+        const oldRoot = oldParent ? this.solidRootOf(oldParent) : null;
         if (oldRoot) {
             disposeUuids.add(oldRoot.uuid());
             wantRealize(oldRoot);
@@ -866,7 +1291,7 @@ export class Physics extends EventDispatcher {
 
         // The root element landed under (inclusive of element) gains them; with no
         // physics umbrella, each physics root in the moved subtree stands alone.
-        const newRoot = this.topmostPhysicsRoot(element);
+        const newRoot = this.solidRootOf(element);
         if (newRoot) {
             disposeUuids.add(newRoot.uuid());
             wantRealize(newRoot);
@@ -875,7 +1300,7 @@ export class Physics extends EventDispatcher {
         }
 
         // Dispose stale bodies first so realizeSubtree rebuilds from a clean slate.
-        disposeUuids.forEach(uuid => this.disposeByUuid(uuid));
+        disposeUuids.forEach(uuid => this.disposeByUuid(uuid, "rebuild"));
         realizeRoots.forEach(el => this.realizeSubtree(el));
     }
 
@@ -924,7 +1349,8 @@ export class Physics extends EventDispatcher {
     }
 
     setLinearVelocity = (element: PhysicsElement, velocity: Vec3Like) => {
-        if (Config.physics().enabled) {
+        // A trigger has no body to move: its element moves it (see syncTriggers).
+        if (Config.physics().enabled && !this.isTriggerElement(element)) {
             const uuid = element.uuid();
 
             this.worker.postMessage({
@@ -940,7 +1366,8 @@ export class Physics extends EventDispatcher {
     };
 
     setElementPosition = (element: PhysicsElement, position: Vec3Like) => {
-        if (Config.physics().enabled) {
+        // A trigger has no body to move: its element moves it (see syncTriggers).
+        if (Config.physics().enabled && !this.isTriggerElement(element)) {
             const uuid = element.uuid();
 
             this.worker.postMessage({
@@ -952,7 +1379,8 @@ export class Physics extends EventDispatcher {
     };
 
     setElementQuaternion = (element: PhysicsElement, quaternion: QuaternionLike) => {
-        if (Config.physics().enabled) {
+        // A trigger has no body to move: its element moves it (see syncTriggers).
+        if (Config.physics().enabled && !this.isTriggerElement(element)) {
             const uuid = element.uuid();
 
             this.worker.postMessage({
@@ -964,7 +1392,8 @@ export class Physics extends EventDispatcher {
     };
 
     resetElement = (element: PhysicsElement, position: Vec3Like, quaternion: QuaternionLike) => {
-        if (Config.physics().enabled) {
+        // A trigger has no body to move: its element moves it (see syncTriggers).
+        if (Config.physics().enabled && !this.isTriggerElement(element)) {
             const uuid = element.uuid();
 
             this.worker.postMessage({
@@ -1023,7 +1452,8 @@ export class Physics extends EventDispatcher {
     };
 
     applyImpulse = (element: PhysicsElement, impulse: Vec3Like) => {
-        if (Config.physics().enabled) {
+        // A trigger has no body to move: its element moves it (see syncTriggers).
+        if (Config.physics().enabled && !this.isTriggerElement(element)) {
             const uuid = element.uuid();
 
             this.worker.postMessage({
@@ -1035,7 +1465,8 @@ export class Physics extends EventDispatcher {
     };
 
     updateBodyState(element: PhysicsElement, state: any): void {
-        if (Config.physics().enabled) {
+        // A trigger has no body to move: its element moves it (see syncTriggers).
+        if (Config.physics().enabled && !this.isTriggerElement(element)) {
             const uuid = element.uuid();
 
             this.worker.postMessage({

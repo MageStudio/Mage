@@ -243,9 +243,18 @@ export class GameRunner {
             this.setCurrentPath(path);
             this.currentOptions = options;
             this.setCurrentLevel(this.createNewLevel(path, options));
+            // Trigger events that arrive before onStart() wait for it: scripts add their
+            // listeners there.
+            Physics.holdTriggerEvents?.();
             // Built even when Config.ui().enabled is false, before init() so
             // onCreate, scripts and onStart can reach the widgets.
             UI.loadHUD(config.ui?.(path)?.hud);
+
+            // A level that fails to start must not keep trigger events held.
+            const fail = error => {
+                Physics.releaseTriggerEvents?.();
+                reject(error);
+            };
 
             Physics.waitForState(PHYSICS_STATES.READY).then(() => {
                 this.getCurrentLevel().prepareScene();
@@ -258,14 +267,19 @@ export class GameRunner {
                         Importer.importLevelSnapshot(levelData)
                             .then(() => {
                                 this.levelReady = true;
-                                if (typeof this.getCurrentLevel().onStart === "function") {
-                                    this.getCurrentLevel().onStart();
+                                try {
+                                    if (typeof this.getCurrentLevel().onStart === "function") {
+                                        this.getCurrentLevel().onStart();
+                                    }
+                                } finally {
+                                    // Held trigger events go out in order, after onStart().
+                                    Physics.releaseTriggerEvents?.();
                                 }
                                 resolve(this.getCurrentLevel());
                             })
-                            .catch(reject);
+                            .catch(fail);
                     })
-                    .catch(reject);
+                    .catch(fail);
             });
         });
     };
