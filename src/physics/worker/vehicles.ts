@@ -221,11 +221,19 @@ export const resetVehicle = data => {
 export const handleVehicleUpdate = (
     {
         vehicle,
+        chassis,
         wheels,
         uuid,
         state = DEFAULT_VEHICLE_STATE,
         options = {},
-    }: { vehicle: any; wheels: any; uuid: string; state?: any; options?: Record<string, any> },
+    }: {
+        vehicle: any;
+        chassis?: any;
+        wheels: any;
+        uuid: string;
+        state?: any;
+        options?: Record<string, any>;
+    },
     dt: number,
 ) => {
     let breakingForce = 0;
@@ -295,6 +303,7 @@ export const handleVehicleUpdate = (
     q = tm.getRotation();
 
     const direction = vehicle.getForwardVector();
+    const velocity = (chassis || vehicle.getRigidBody()).getLinearVelocity();
 
     const extraData = {
         direction: {
@@ -303,6 +312,7 @@ export const handleVehicleUpdate = (
             z: direction.z(),
         },
         speed,
+        linearVelocity: { x: velocity.x(), y: velocity.y(), z: velocity.z() },
     };
 
     dispatcher.sendBodyUpdate(uuid, p, q, dt, extraData);

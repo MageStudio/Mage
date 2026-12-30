@@ -254,6 +254,9 @@ export class Physics extends EventDispatcher {
             if (element.getPhysicsOptions("applyPhysicsUpdate")) {
                 element.handlePhysicsUpdate(data);
             } else {
+                // The element keeps its own transform, but still reports the real speed.
+                if (data.linearVelocity) element.linearVelocity = data.linearVelocity;
+
                 element.dispatchEvent({
                     type: PHYSICS_EVENTS.ELEMENT.UPDATE,
                     ...data,

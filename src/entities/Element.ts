@@ -1384,10 +1384,17 @@ export default class Element extends Entity {
         Physics.refreshOwningBody(this);
     }
 
-    handlePhysicsUpdate = ({ position, quaternion, ...data }: Record<string, any>): void => {
+    handlePhysicsUpdate = ({
+        position,
+        quaternion,
+        linearVelocity,
+        ...data
+    }: Record<string, any>): void => {
         // Call super directly to update Three.js without routing back to physics
         super.setPosition(position);
         super.setQuaternion(quaternion);
+        // The real speed of the body; it is a reading, not part of the physics state.
+        if (linearVelocity) this.linearVelocity = linearVelocity;
         this.setPhysicsState(data);
     };
 
