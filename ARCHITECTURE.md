@@ -43,7 +43,10 @@ a single ES module.
   (`index.ts`, `HudElement.ts`, `anchors.ts`, `styles.ts`). Built per level from
   `Config.ui(path).hud` and cleared on dispose; has an edit mode used by the editor. It also holds
   entity labels (`labels.ts`): `Entity.setLabel` creates a DOM label in a `.mage-labels` layer
-  (first child of `.mage-hud`) that `UI.updateLabels(camera)` projects every frame.
+  (first child of `.mage-hud`) that `UI.updateLabels(camera)` projects every frame. Buttons and labels
+  also report `press`/`release` (shared pointer and keyboard sources, released on leave, cancel, hide,
+  remove, blur, hidden document and edit mode) and answer `isPressed()`; `UI.clear()` drops held
+  state without calling `release` handlers.
 - `src/scripts/`: `BaseScript.ts`, `StaticScript.ts`, `Scripts.ts` and `src/scripts/builtin/`.
 - `src/lights/`, `src/materials/`, `src/models/`, `src/images/`, `src/audio/`, `src/video/`,
   `src/loaders/`, `src/controls/`: asset managers and feature modules.

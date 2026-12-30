@@ -1,5 +1,7 @@
 export const HUD_CLASS = "mage-hud";
 export const HUD_HIDDEN_CLASS = "mage-hud-hidden";
+export const HUD_HOLD_CLASS = "mage-hud-hold";
+export const HUD_PRESSED_CLASS = "mage-hud-pressed";
 const STYLE_ID = "mage-hud-styles";
 
 const CSS = `
@@ -22,6 +24,15 @@ const CSS = `
 .${HUD_HIDDEN_CLASS} {
     opacity: 0.4;
     outline: 1px dashed currentColor;
+}
+.${HUD_HOLD_CLASS} {
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+}
+.${HUD_PRESSED_CLASS} {
+    filter: brightness(0.85);
 }
 `;
 
