@@ -79,6 +79,11 @@ export type DisposeReason = "destroy" | "disable" | "rebuild";
 
 const TRIGGER_EVENTS = [PHYSICS_EVENTS.ELEMENT.TRIGGER.ENTER, PHYSICS_EVENTS.ELEMENT.TRIGGER.LEAVE];
 
+// World scale read back from a rotated matrix differs by ~1e-16 between reads.
+const sameScale = (a: Vec3Like, b: Vec3Like) =>
+    ["x", "y", "z"].every(
+        axis => Math.abs(a[axis] - b[axis]) <= 1e-6 * Math.max(1, Math.abs(b[axis])),
+    );
 const sameVec = (a: Vec3Like, b: Vec3Like) => a.x === b.x && a.y === b.y && a.z === b.z;
 const sameQuat = (a: QuaternionLike, b: QuaternionLike) => sameVec(a, b) && a.w === b.w;
 
@@ -344,7 +349,14 @@ export class Physics extends EventDispatcher {
         this.triggerEventsHeld = false;
         const held = this.heldTriggerEvents;
         this.heldTriggerEvents = [];
-        held.forEach(message => this.dispatchTriggerEvent(message));
+        held.forEach(message => {
+            // One failing listener must not drop the events after it.
+            try {
+                this.dispatchTriggerEvent(message);
+            } catch (error) {
+                console.error("[Mage] A trigger event listener threw:", error);
+            }
+        });
     }
 
     disposeElement(element: PhysicsElement): void {
@@ -407,6 +419,12 @@ export class Physics extends EventDispatcher {
     }
 
     add(element: PhysicsElement, options: PhysicsAddOptions = {}): void {
+        // A trigger is never a solid body, whoever asks.
+        if (Config.physics().enabled && this.isTriggerElement(element)) {
+            this.realizeTrigger(element);
+            return;
+        }
+
         if (Config.physics().enabled) {
             if (options.colliderType === COLLIDER_TYPES.NONE) {
                 // NONE only makes sense as the shapeless frame of a compound —
@@ -1014,18 +1032,25 @@ export class Physics extends EventDispatcher {
         if (!Config.physics().enabled || !this.worker) return;
 
         if (this.isTriggerElement(element)) {
+            // Solid bodies the element was part of, or now sits under, are stale: they
+            // are built again without it. Dispose them before the trigger is added.
+            const stale = new Map<string, PhysicsElement>();
+            const owner = this.solidRootOf(element);
+            [previousRoot, owner].forEach(root => {
+                if (root && root !== element) stale.set(root.uuid(), root);
+            });
+
             this.disposeByUuid(element.uuid(), "rebuild");
+            stale.forEach(root => this.disposeByUuid(root.uuid(), "rebuild"));
+
             this.realizeSubtree(element);
 
-            // What the element was part of as a solid collider is stale now.
-            if (previousRoot) {
-                this.disposeByUuid(previousRoot.uuid(), "rebuild");
-                if (previousRoot === element) {
-                    this.collectRootsInSubtree(element).forEach(el => this.realizeSubtree(el));
-                } else {
-                    this.realizeSubtree(previousRoot);
-                }
+            if (previousRoot === element) {
+                this.collectRootsInSubtree(element).forEach(el => this.realizeSubtree(el));
             }
+            stale.forEach(root => {
+                if (this.isSolidCollider(root)) this.realizeSubtree(root);
+            });
             return;
         }
 
@@ -1037,6 +1062,20 @@ export class Physics extends EventDispatcher {
         this.realizedRootsInSubtree(root).forEach(el => this.disposeByUuid(el.uuid(), "rebuild"));
         this.disposeByUuid(root.uuid(), "rebuild");
         this.realizeSubtree(root);
+
+        // Triggers below (their ignore list) and above (their measured size) changed.
+        const triggers = this.collectTriggers(element);
+        let ancestor = element.getParent ? element.getParent() : null;
+        while (ancestor) {
+            if (this.isTriggerElement(ancestor)) triggers.push(ancestor);
+            ancestor = ancestor.getParent ? ancestor.getParent() : null;
+        }
+        triggers
+            .filter(trigger => this.elements.includes(trigger.uuid()))
+            .forEach(trigger => {
+                this.disposeByUuid(trigger.uuid(), "rebuild");
+                this.realizeSubtree(trigger);
+            });
     }
 
     // Switch `element`'s collider off. `root` is the root of the body it belonged to
@@ -1155,7 +1194,7 @@ export class Physics extends EventDispatcher {
             const quaternion = body.getWorldQuaternion(new Quaternion());
             const scale = body.getWorldScale(new Vector3());
 
-            if (!sameVec(scale, last.scale)) {
+            if (!sameScale(scale, last.scale)) {
                 this.scheduleRefresh(element);
                 return;
             }

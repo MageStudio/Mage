@@ -696,3 +696,144 @@ describe("rebuilds use the rebuild reason", () => {
         expect(Universe.getByUUID(zone.uuid())).toBe(zone);
     });
 });
+
+describe("enabling and switching triggers at runtime", () => {
+    const lastFor = uuid =>
+        sent()
+            .filter(m => m.uuid === uuid)
+            .pop();
+
+    it("a standalone solid turned into a trigger ends with ADD.TRIGGER and is realized", () => {
+        const el = makeElement("el");
+        el.enablePhysics({});
+        el.enablePhysics({ trigger: true });
+
+        expect(lastFor(el.uuid()).event).toBe(ADD.TRIGGER);
+        expect(Physics.hasElement(el)).toBe(true);
+    });
+
+    it("enabling a trigger under a realized solid parent rebuilds the parent without it", () => {
+        const parent = makeElement("parent", { size: 2 });
+        const zone = makeElement("zone", { size: 10 });
+        attach(parent, zone);
+        parent.enablePhysics({});
+        expect(sentOf(ADD.COMPOUND)[0].shapes[0].width).toBeCloseTo(10);
+        Physics.worker.postMessage.mockClear();
+
+        zone.enablePhysics({ trigger: true });
+
+        const compound = sentOf(ADD.COMPOUND).pop();
+        expect(compound.shapes).toHaveLength(1);
+        expect(compound.shapes[0].width).toBeCloseTo(2);
+        const trigger = sentOf(ADD.TRIGGER).pop();
+        expect(trigger.ignore).toEqual([parent.uuid()]);
+        expect(Physics.hasElement(parent)).toBe(true);
+    });
+
+    it("enabling the parent after its trigger child rebuilds the trigger with the parent in ignore", () => {
+        const parent = makeElement("parent", { size: 2 });
+        const zone = makeElement("zone", { size: 10 });
+        attach(parent, zone);
+        zone.enablePhysics({ trigger: true });
+        expect(sentOf(ADD.TRIGGER)[0].ignore).toEqual([]);
+
+        parent.enablePhysics({});
+
+        expect(sentOf(ADD.TRIGGER).pop().ignore).toEqual([parent.uuid()]);
+        expect(Physics.hasElement(zone)).toBe(true);
+    });
+
+    it("a trigger above a child that becomes solid is rebuilt without the child's geometry", () => {
+        const zone = makeElement("zone", { size: 2 });
+        const child = makeElement("child", { size: 1 });
+        attach(zone, child);
+        child.getBody().position.set(10, 0, 0);
+        zone.enablePhysics({ trigger: true });
+        const before = sentOf(ADD.TRIGGER)[0].shapes[0].width;
+
+        child.enablePhysics({});
+
+        const after = sentOf(ADD.TRIGGER).pop().shapes[0].width;
+        expect(before).toBeGreaterThan(10);
+        expect(after).toBeCloseTo(2);
+    });
+
+    it("Physics.add never sends a trigger as a solid body", () => {
+        const zone = makeElement("zone");
+        zone.enablePhysics({ trigger: true, deferPhysics: true });
+
+        Physics.add(zone, zone.getPhysicsOptions());
+
+        expect(sent().map(m => m.event)).toEqual([ADD.TRIGGER]);
+    });
+
+    it("enablePhysics() with no arguments after a disable gives back the stored options", () => {
+        const zone = makeElement("zone");
+        zone.enablePhysics({ trigger: true, mass: 4 });
+        zone.disablePhysics();
+        Physics.worker.postMessage.mockClear();
+
+        zone.enablePhysics();
+
+        expect(zone.isTrigger()).toBe(true);
+        expect(zone.getPhysicsOptions()).toMatchObject({ trigger: true, mass: 4 });
+        expect(sentOf(ADD.TRIGGER)).toHaveLength(1);
+    });
+
+    it("a first enablePhysics() with no arguments still uses the defaults", () => {
+        const el = makeElement("el");
+        el.setPhysicsOptions({ trigger: true, mass: 4 });
+
+        el.enablePhysics();
+
+        expect(el.isTrigger()).toBe(false);
+        expect(el.getPhysicsOptions("mass")).toBeUndefined();
+    });
+
+    it("a rotating trigger sends one TRIGGER_TRANSFORM per step and never rebuilds, also under a rotated parent", () => {
+        const parent = makeElement("parent");
+        parent.getBody().rotation.set(0.4, 1.1, 0.2);
+        parent.getBody().scale.set(2, 2, 2);
+        const zone = makeElement("zone");
+        attach(parent, zone);
+        zone.enablePhysics({ trigger: true });
+        Physics.worker.postMessage.mockClear();
+
+        for (let i = 1; i <= 50; i++) {
+            zone.setRotation({ x: 0.3 * i, y: 0.7 * i, z: 0.2 * i });
+            Physics.handlePhysicsUpdate({ dt: 0.016 });
+        }
+        flush();
+
+        expect(sentOf(ELEMENT.SET.TRIGGER_TRANSFORM)).toHaveLength(50);
+        expect(sentOf(ELEMENT.DISPOSE)).toHaveLength(0);
+    });
+});
+
+describe("held trigger events with a failing listener", () => {
+    it("a throwing listener does not drop the events after it", () => {
+        const zone = makeElement("zone");
+        const seen = [];
+        let first = true;
+        zone.addEventListener(ELEMENT.TRIGGER.ENTER, ({ data }) => {
+            if (first) {
+                first = false;
+                throw new Error("boom");
+            }
+            seen.push(data.otherUuid);
+        });
+        jest.spyOn(console, "error").mockImplementation(() => {});
+
+        Physics.holdTriggerEvents();
+        ["a", "b"].forEach(otherUuid =>
+            Physics.handleDispatchEvent({
+                uuid: zone.uuid(),
+                eventName: ELEMENT.TRIGGER.ENTER,
+                eventData: { otherUuid },
+            }),
+        );
+        Physics.releaseTriggerEvents();
+
+        expect(seen).toEqual(["b"]);
+    });
+});

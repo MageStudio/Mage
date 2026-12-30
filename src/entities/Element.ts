@@ -181,6 +181,8 @@ export default class Element extends Entity {
     declare armature: Object3D;
     declare collisionVariants: Record<string, CollisionHull[]>;
     declare _physicsEnabled: boolean;
+    // true after disablePhysics(), until physics is enabled again
+    declare _physicsDisabled: boolean;
     declare angularVelocity: { x: number; y: number; z: number };
     declare linearVelocity: { x: number; y: number; z: number };
     declare materialType: string;
@@ -602,8 +604,17 @@ export default class Element extends Entity {
         return key ? this.physicsState.get(key) : this.physicsState;
     }
 
-    enablePhysics(options: EnablePhysicsOptions = {}): void {
-        const { deferPhysics = false, ...physicsOptions } = options;
+    /**
+     * Enable physics. The options replace the stored ones; called with no arguments after
+     * `disablePhysics()`, it reuses the options stored at that time instead. A first-time
+     * call with no arguments uses the defaults.
+     */
+    enablePhysics(options?: EnablePhysicsOptions): void {
+        const reuse = options === undefined && this._physicsDisabled;
+        this._physicsDisabled = false;
+        const { deferPhysics = false, ...physicsOptions } = reuse
+            ? { ...this.physicsOptions }
+            : options || {};
         // The solid body this element belonged to, in case it now becomes a trigger.
         const previousRoot =
             this.isPhysicsEnabled() && !this.isTrigger() ? Physics.topmostPhysicsRoot(this) : null;
@@ -636,6 +647,7 @@ export default class Element extends Entity {
         const root = Physics.topmostPhysicsRoot(this);
 
         this._physicsEnabled = false;
+        this._physicsDisabled = true;
 
         Physics.disableElement(this, root, wasTrigger);
     }

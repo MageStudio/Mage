@@ -250,6 +250,12 @@ export class GameRunner {
             // onCreate, scripts and onStart can reach the widgets.
             UI.loadHUD(config.ui?.(path)?.hud);
 
+            // A level that fails to start must not keep trigger events held.
+            const fail = error => {
+                Physics.releaseTriggerEvents?.();
+                reject(error);
+            };
+
             Physics.waitForState(PHYSICS_STATES.READY).then(() => {
                 this.getCurrentLevel().prepareScene();
                 this.getCurrentLevel()
@@ -271,9 +277,9 @@ export class GameRunner {
                                 }
                                 resolve(this.getCurrentLevel());
                             })
-                            .catch(reject);
+                            .catch(fail);
                     })
-                    .catch(reject);
+                    .catch(fail);
             });
         });
     };
