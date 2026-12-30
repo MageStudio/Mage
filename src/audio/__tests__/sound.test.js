@@ -68,6 +68,7 @@ const setup = () => {
     sources = [];
     ctx = {
         currentTime: 0,
+        state: "running",
         createBufferSource: jest.fn(() => {
             const node = makeSourceNode();
             sources.push(node);
@@ -699,7 +700,7 @@ describe("Audio edit mode and unlock", () => {
         expect(sound.isPlaying()).toBe(true);
     });
 
-    test("S8: a one-shot asked for before the first tap is skipped, a loop starts anyway", () => {
+    test("S8: a one-shot asked for before the first tap is skipped, a loop waits for the tap", () => {
         ctx.state = "suspended";
         const once = makeSound();
         once.play({});
@@ -708,8 +709,8 @@ describe("Audio edit mode and unlock", () => {
         music.play({ loop: true });
 
         expect(once.isPlaying()).toBe(false);
-        expect(music.isPlaying()).toBe(true);
-        expect(live().length).toBe(1);
+        expect(music.isPlaying()).toBe(false);
+        expect(live().length).toBe(0);
         expect(warn).not.toHaveBeenCalled();
 
         ctx.state = "running";

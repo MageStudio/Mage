@@ -84,6 +84,10 @@ const resolveAssetPath = (path: string): string => {
     return path;
 };
 
+// Events that count as the player's first tap or key press. Some browsers count only the
+// release of a touch, so the context is resumed on all of them until it runs.
+export const UNLOCK_EVENTS = ["pointerdown", "pointerup", "touchend", "click", "keydown"];
+
 export type AudioRamp = keyof typeof AUDIO_RAMPS;
 
 export type AudioAssets = Record<string, string>;
@@ -100,6 +104,9 @@ export class Audio {
     declare audioAssets: AudioAssets;
     declare currentLevel: string;
     declare editMode: boolean;
+    declare gameSuspended: boolean;
+    declare unlockListening: boolean;
+    declare pendingPlays: Map<any, () => void>;
 
     constructor() {
         this.masterVolumeNode = null;
@@ -111,10 +118,108 @@ export class Audio {
 
         this.currentLevel = ROOT;
         this.editMode = false;
+
+        // True while the game's own pause has the context suspended.
+        this.gameSuspended = false;
+        this.unlockListening = false;
+        // Looping sounds asked for while the browser blocks audio: one entry per sound.
+        this.pendingPlays = new Map();
     }
 
     reset(): void {
         this.levelSounds = [];
+        this.pendingPlays.clear();
+    }
+
+    /**
+     * True while the browser keeps sound blocked until the player taps or presses a key: the
+     * context isn't running, the game's pause didn't suspend it, and the page hasn't had a tap yet
+     * (browsers without `navigator.userActivation` rely on the state alone).
+     */
+    isBlocked(): boolean {
+        if (!this.context || this.context.state === "running") return false;
+        if (this.gameSuspended) return false;
+
+        const activation = typeof navigator !== "undefined" ? navigator.userActivation : undefined;
+
+        return !activation?.hasBeenActive;
+    }
+
+    /** Remembers a play that starts at the first tap. A later one for the same sound replaces it. */
+    deferPlay(sound: any, start: () => void): void {
+        this.pendingPlays.set(sound, start);
+    }
+
+    /** Forgets what a sound was waiting to play. */
+    forgetPlay(sound: any): void {
+        this.pendingPlays.delete(sound);
+    }
+
+    /** Starts the remembered sounds, once, when the context runs and the game isn't paused. */
+    flushPendingPlays(): void {
+        if (!this.context || this.context.state !== "running" || this.gameSuspended) return;
+        if (this.pendingPlays.size === 0) return;
+
+        const pending = [...this.pendingPlays.values()];
+        this.pendingPlays.clear();
+        pending.forEach(start => start());
+    }
+
+    private onPlayerActivation = (): void => {
+        const context = this.context;
+
+        if (!context || this.gameSuspended) return;
+
+        if (context.state === "running") {
+            this.flushPendingPlays();
+            return;
+        }
+
+        try {
+            const resumed: any = context.resume();
+            if (resumed && typeof resumed.then === "function") {
+                resumed.then(
+                    () => this.flushPendingPlays(),
+                    () => {},
+                );
+            }
+        } catch {
+            // a later tap tries again
+        }
+    };
+
+    private listenForUnlock(): void {
+        if (this.context && typeof this.context.addEventListener === "function") {
+            this.context.addEventListener("statechange", () => this.flushPendingPlays());
+        }
+
+        if (this.unlockListening) return;
+        if (typeof window === "undefined" || typeof window.addEventListener !== "function") return;
+
+        this.unlockListening = true;
+        UNLOCK_EVENTS.forEach(type => window.addEventListener(type, this.onPlayerActivation, true));
+    }
+
+    /** The game's pause suspends the context; a tap must not undo it. */
+    suspend(): void {
+        if (!this.context) return;
+
+        this.gameSuspended = true;
+        this.context.suspend();
+    }
+
+    /** Ends the game's pause. The remembered sounds start when the context runs. */
+    resume(): void {
+        if (!this.context) return;
+
+        this.gameSuspended = false;
+        const resumed: any = this.context.resume();
+        if (resumed && typeof resumed.then === "function") {
+            resumed.then(
+                () => this.flushPendingPlays(),
+                () => {},
+            );
+        }
     }
 
     setCurrentLevel = (level: string): void => {
@@ -151,6 +256,7 @@ export class Audio {
             if (AudioContext) {
                 this.context = new AudioContext();
                 this.createMasterVolumeNode();
+                this.listenForUnlock();
             } else {
                 console.error(AUDIO_CONTEXT_NOT_AVAILABLE);
             }
