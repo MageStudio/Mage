@@ -26,6 +26,7 @@ jest.mock("../../lib/meshUtils", () => ({
 // Uses the real THREE: the bug is in the skinning maths, which the mock does not implement.
 import * as THREE from "three";
 import Entity from "../Entity";
+import SkeletonUtils from "../../models/SkeletonUtils";
 
 const createSkinnedBody = () => {
     const root = new THREE.Group();
@@ -111,5 +112,45 @@ describe("Entity setPosition with a skinned model", () => {
 
         expect(mesh.position.x).toBe(5);
         expect(mesh.matrixWorld.elements[12]).toBe(5);
+    });
+
+    test("leaves the bind matrix unchanged", () => {
+        const { entity, mesh } = createEntity();
+        const bindMatrix = mesh.bindMatrix.clone();
+
+        entity.setPosition({ x: -6 });
+
+        expect(mesh.bindMatrix.elements).toEqual(bindMatrix.elements);
+    });
+
+    test("keeps a model's own bind matrix, as FBX and Collada files have", () => {
+        const { entity, root, mesh } = createEntity();
+        const own = new THREE.Matrix4().makeRotationX(Math.PI / 2).setPosition(0, 70, 0);
+        mesh.bind(mesh.skeleton, own);
+        root.updateMatrixWorld(true);
+        const before = worldVertex(mesh);
+
+        entity.setPosition({ x: -6 });
+
+        const after = worldVertex(mesh);
+        expect(mesh.bindMatrix.elements).toEqual(own.elements);
+        expect(after.x - before.x).toBeCloseTo(-6);
+        expect(after.y - before.y).toBeCloseTo(0);
+        expect(after.z - before.z).toBeCloseTo(0);
+    });
+
+    test("a cloned model moves on its own and leaves the source in place", () => {
+        const { root, mesh: source } = createSkinnedBody();
+        const body = SkeletonUtils.clone(root);
+        const mesh = body.children[0];
+        const entity = new Entity();
+        entity.setBody({ body });
+        const before = worldVertex(source);
+
+        entity.setPosition({ x: -6 });
+
+        expect(mesh.bindMatrix.elements).toEqual(source.bindMatrix.elements);
+        expect(worldVertex(mesh).x - before.x).toBeCloseTo(-6);
+        expect(worldVertex(source).x - before.x).toBeCloseTo(0);
     });
 });
