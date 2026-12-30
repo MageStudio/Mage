@@ -502,13 +502,12 @@ export const setPosition = data => {
     // This is the new authoritative position for the kinematic body.
     body.kinematicPosition = { x: position.x, y: position.y, z: position.z };
 
-    const transform = new Ammo.btTransform();
     const origin = new Ammo.btVector3(position.x, position.y, position.z);
 
-    // `new btTransform()` is uninitialised and getWorldTransform() takes no argument,
-    // so start from the body's own rotation instead of whatever the heap held.
-    transform.setIdentity();
-    transform.setRotation(body.getWorldTransform().getRotation());
+    // The body's own transform (a reference, never destroyed here): changing the origin in place
+    // keeps the rotation. A fresh btTransform is uninitialised and would give the body a garbage
+    // rotation.
+    const transform = body.getWorldTransform();
     transform.setOrigin(origin);
 
     body.setWorldTransform(transform);
@@ -519,7 +518,6 @@ export const setPosition = data => {
     }
 
     Ammo.destroy(origin);
-    Ammo.destroy(transform);
 };
 
 export const resetElement = data => {
@@ -628,7 +626,10 @@ export const handleElementUpdate = (
         const origin = transform.getOrigin();
         const rotation = transform.getRotation();
 
-        dispatcher.sendBodyUpdate(uuid, origin, rotation, dt);
+        const velocity = body.getLinearVelocity();
+        dispatcher.sendBodyUpdate(uuid, origin, rotation, dt, {
+            linearVelocity: { x: velocity.x(), y: velocity.y(), z: velocity.z() },
+        });
         Ammo.destroy(transform);
     }
 };

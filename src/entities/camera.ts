@@ -14,6 +14,15 @@ import {
     getFollowPose,
     normaliseFollow,
 } from "./cameraFollow";
+import {
+    createShake,
+    getShakeOffset,
+    getShakeRemaining,
+    isShakeDone,
+    isValidShake,
+} from "./cameraShake";
+import type { ShakeState } from "./cameraShake";
+import { getWindow } from "../core/window";
 import type { FollowPose, FollowSettings, FollowState, FollowVector } from "./cameraFollow";
 
 export interface CameraOptions extends EntityOptions {
@@ -38,6 +47,14 @@ const getWorldPoint = (entity: Entity): FollowVector => {
     return { x, y, z };
 };
 
+const prefersReducedMotion = (): boolean => {
+    try {
+        return !!getWindow()?.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+    } catch {
+        return false;
+    }
+};
+
 export default class Camera extends Entity {
     declare body: PerspectiveCamera & Record<string, any>;
     declare isUsingHelper: boolean;
@@ -51,6 +68,9 @@ export default class Camera extends Entity {
     declare followedUuid: string | null;
     // uuid of the lost target already warned about
     declare lostTargetUuid: string | null;
+    declare shakeState: ShakeState | null;
+    // position the camera had before the shake was added for drawing
+    declare unshakenPosition: Vector3 | null;
 
     constructor(options: CameraOptions = {}) {
         const {
@@ -84,6 +104,9 @@ export default class Camera extends Entity {
         this.followPose = null;
         this.followedUuid = null;
         this.lostTargetUuid = null;
+
+        this.shakeState = null;
+        this.unshakenPosition = null;
     }
 
     hasHolder(): boolean {
@@ -314,6 +337,52 @@ export default class Camera extends Entity {
         const entity = this.isFollowing() && Universe.getByUUID(this.follow.target.uuid);
 
         return entity && entity.hasBody() ? getWorldPoint(entity) : null;
+    }
+
+    /**
+     * Shakes the drawn view: strength is the largest displacement in world units along the
+     * camera's own right and up axes, fading to 0 over the given seconds. A shake stronger than
+     * what remains of the current one replaces it; a weaker one is ignored. The camera's own
+     * position is never changed, only what is drawn.
+     */
+    shake(strength: number, seconds: number): void {
+        if (!isValidShake(strength, seconds)) return;
+        if (prefersReducedMotion()) return;
+        if (strength <= getShakeRemaining(this.shakeState)) return;
+
+        this.shakeState = createShake(strength, seconds);
+    }
+
+    isShaking(): boolean {
+        return !!this.shakeState;
+    }
+
+    // Driven by Scene.updateCameraFollow, right before drawing; dt 0 (paused) holds the shake.
+    applyShake(dt: number): void {
+        this.removeShake();
+        if (!this.shakeState) return;
+
+        this.shakeState.elapsed += dt;
+        if (isShakeDone(this.shakeState)) {
+            this.shakeState = null;
+            return;
+        }
+
+        const { right, up } = getShakeOffset(this.shakeState);
+        const { position, quaternion } = this.getBody();
+
+        this.unshakenPosition = position.clone();
+        position.add(new Vector3(right, up, 0).applyQuaternion(quaternion));
+    }
+
+    // Puts the camera back on its path after drawing, so nothing reads a shaken position.
+    removeShake(): void {
+        if (!this.unshakenPosition) return;
+
+        const body = this.getBody();
+        body.position.copy(this.unshakenPosition);
+        this.unshakenPosition = null;
+        body.updateWorldMatrix(true, false);
     }
 
     update(dt: number): void {
