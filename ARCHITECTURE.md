@@ -131,7 +131,29 @@ a single ES module.
    `Physics.handleBodyUpdate` stores it on the element, also when `applyPhysicsUpdate` is false,
    and `Element.getLinearVelocity` returns it. `scripts/verify-player-collider.js` checks these on
    the real Ammo build.
-11. Disposing a level calls `Physics.dispose()`, which sends `physics:terminate` and moves the
+11. Trigger areas on the main thread. An element whose physics options have `trigger: true`, physics
+   enabled and a BOX, SPHERE or MODEL_SHAPE collider (no type means BOX) answers `isTrigger()`; with any
+   other collider the option has no effect. `Physics.realizeSubtree` sends such an element as
+   `ADD.TRIGGER` (`shapes` built by `buildCompoundShapes` in the trigger's own world frame, `ignore` the
+   uuids of its solid ancestors) and never as a body, whatever its parent: a trigger is always its own
+   root, it adds no leaf to a parent's compound, and it is left out of the parent's measured size (the
+   `excluded` sets, also for PLAYER and SPHERE). Solid elements under a trigger skip it and join the
+   nearest solid ancestor's body. `mass`, `kinematic` and `collisionEvents` stay in the options but are
+   not used, and the position, velocity, impulse, reset and body-state calls send nothing for a
+   trigger. Once per `physics:update`, `Physics.syncTriggers` compares each trigger's world
+   position and rotation with what it last sent and sends `TRIGGER_TRANSFORM` when they changed (so
+   scripts, animations, parents and physics-driven parents all move it); a changed scale, of the trigger
+   or an ancestor, rebuilds it through `refreshOwningBody`. Internal dispose-then-rebuild paths send
+   `ELEMENT.DISPOSE` with `reason: "rebuild"` so the worker keeps who is inside; `Element.dispose()` sends
+   `"destroy"` (no leave events) and `Element.disablePhysics()` `"disable"` (leaves for everything
+   inside), and rebuilds what the element belonged to. A compound member moved by a script is
+   remembered in `Physics.movedMembers`, so destroying it still sends a dispose and the worker can
+   report its leave. The worker's `DISPATCH` for `ELEMENT.TRIGGER.ENTER`/`LEAVE` becomes
+   `{ other, otherUuid }` on the trigger element (`other` is `null` when the visitor was destroyed). Those
+   events are held while a level starts: `GameRunner.start` calls `Physics.holdTriggerEvents()` before
+   `init()` and `Physics.releaseTriggerEvents()` right after `onStart()`, which delivers them in order
+   (scripts add their listeners in `onStart()`); `Physics.dispose()` drops what is still held.
+12. Disposing a level calls `Physics.dispose()`, which sends `physics:terminate` and moves the
    state to TERMINATING.
 
 ## Boundaries and invariants

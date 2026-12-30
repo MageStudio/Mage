@@ -36,7 +36,12 @@ import {
 } from "../lib/constants";
 import Universe from "../core/universe";
 import Physics from "../physics";
-import { DEFAULT_ANGULAR_VELOCITY, DEFAULT_LINEAR_VELOCITY } from "../physics/constants";
+import {
+    COLLIDER_TYPES,
+    DEFAULT_ANGULAR_VELOCITY,
+    DEFAULT_LINEAR_VELOCITY,
+    TRIGGER_COLLIDER_TYPES,
+} from "../physics/constants";
 
 import {
     extractBoundingBox,
@@ -84,6 +89,8 @@ export interface PhysicsOptions {
     mass?: number;
     colliderType?: string;
     collisionVariant?: string;
+    // A trigger area: things pass through, scripts hear enter and leave events.
+    trigger?: boolean;
     [key: string]: any;
 }
 
@@ -597,6 +604,9 @@ export default class Element extends Entity {
 
     enablePhysics(options: EnablePhysicsOptions = {}): void {
         const { deferPhysics = false, ...physicsOptions } = options;
+        // The solid body this element belonged to, in case it now becomes a trigger.
+        const previousRoot =
+            this.isPhysicsEnabled() && !this.isTrigger() ? Physics.topmostPhysicsRoot(this) : null;
         this.setPhysicsOptions(physicsOptions);
         this._physicsEnabled = true;
 
@@ -608,12 +618,43 @@ export default class Element extends Entity {
         // path (realizeElement → realizeSubtree), so a runtime-enabled collider
         // is placed and sized identically to an imported one.
         if (!deferPhysics && Config.physics().enabled) {
-            Physics.realizeElement(this);
+            Physics.realizeElement(this, previousRoot);
         }
+    }
+
+    /**
+     * Switch this element's collider off. Visuals, children and physics options stay as
+     * they are, so `enablePhysics()` can switch it on again. What was inside a trigger
+     * leaves it, a disabled element that was inside a trigger leaves too, and the
+     * compound the element belonged to is rebuilt without it. Does nothing when physics
+     * is not enabled on this element.
+     */
+    disablePhysics(): void {
+        if (!this.isPhysicsEnabled()) return;
+
+        const wasTrigger = this.isTrigger();
+        const root = Physics.topmostPhysicsRoot(this);
+
+        this._physicsEnabled = false;
+
+        Physics.disableElement(this, root, wasTrigger);
     }
 
     isPhysicsEnabled(): boolean {
         return !!this._physicsEnabled;
+    }
+
+    /**
+     * True when this element is a trigger area: physics is enabled, the `trigger`
+     * option is on and the collider is a box, a sphere or a model shape (no collider
+     * type means box). With any other collider the option has no effect.
+     */
+    isTrigger(): boolean {
+        if (!this.isPhysicsEnabled()) return false;
+
+        const { trigger, colliderType = COLLIDER_TYPES.BOX } = this.physicsOptions || {};
+
+        return !!trigger && TRIGGER_COLLIDER_TYPES.includes(colliderType);
     }
 
     // Reparenting changes which compound body a collider belongs to (a child

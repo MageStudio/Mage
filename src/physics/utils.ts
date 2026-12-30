@@ -119,8 +119,26 @@ export const parseBoundingBoxSize = (boundingBox: any = {}) => {
  * Compute the world-space AABB size for a body using Box3.setFromObject().
  * Returns { width, height, length } or null if the box is degenerate (all zeros).
  */
-export const getWorldBoundingBoxSize = body => {
-    const worldBox = new Box3().setFromObject(body);
+export const getWorldBoundingBoxSize = (body, excluded: Set<any> = new Set()) => {
+    const worldBox = new Box3();
+
+    if (excluded.size === 0) {
+        worldBox.setFromObject(body);
+    } else {
+        // Same as setFromObject, but the subtrees in `excluded` (trigger areas
+        // attached to this body) don't count towards its size.
+        body.updateWorldMatrix(true, true);
+        const visit = obj => {
+            if (obj !== body && excluded.has(obj)) return;
+            if (obj.geometry) {
+                if (!obj.geometry.boundingBox) obj.geometry.computeBoundingBox();
+                worldBox.union(obj.geometry.boundingBox.clone().applyMatrix4(obj.matrixWorld));
+            }
+            for (const child of obj.children) visit(child);
+        };
+        visit(body);
+    }
+
     const worldSize = new Vector3();
     worldBox.getSize(worldSize);
 
@@ -141,20 +159,25 @@ export const getWorldBoundingBoxSize = body => {
  * degenerate. WITHOUT this, a thin slab tilted 20° would be sized as an ~8x
  * taller block and sit well above its visible surface.
  */
-export const getUnrotatedWorldBoxSize = body => {
+export const getUnrotatedWorldBoxSize = (body, excluded: Set<any> = new Set()) => {
     body.updateWorldMatrix(true, true);
     const worldQuat = body.getWorldQuaternion(new Quaternion());
     const unrotate = new Matrix4().makeRotationFromQuaternion(worldQuat.clone().invert());
     const sizeBox = new Box3();
     let found = false;
 
-    body.traverse(obj => {
-        if (!obj.geometry) return;
-        if (!obj.geometry.boundingBox) obj.geometry.computeBoundingBox();
-        const combined = unrotate.clone().multiply(obj.matrixWorld);
-        sizeBox.union(obj.geometry.boundingBox.clone().applyMatrix4(combined));
-        found = true;
-    });
+    // The subtrees in `excluded` (trigger areas attached to this body) are skipped.
+    const visit = obj => {
+        if (obj !== body && excluded.has(obj)) return;
+        if (obj.geometry) {
+            if (!obj.geometry.boundingBox) obj.geometry.computeBoundingBox();
+            const combined = unrotate.clone().multiply(obj.matrixWorld);
+            sizeBox.union(obj.geometry.boundingBox.clone().applyMatrix4(combined));
+            found = true;
+        }
+        for (const child of obj.children) visit(child);
+    };
+    visit(body);
 
     if (!found) return null;
     const s = sizeBox.getSize(new Vector3());
@@ -166,8 +189,8 @@ export const getUnrotatedWorldBoxSize = body => {
  * Derive a bounding sphere radius from the world-space AABB.
  * Returns the radius (half the longest axis) or null if the box is degenerate.
  */
-export const getWorldBoundingSphereRadius = body => {
-    const size = getWorldBoundingBoxSize(body);
+export const getWorldBoundingSphereRadius = (body, excluded: Set<any> = new Set()) => {
+    const size = getWorldBoundingBoxSize(body, excluded);
     if (!size) return null;
     return Math.max(size.width, size.height, size.length) / 2;
 };
@@ -203,8 +226,8 @@ export const extractBoxDescription = element => {
 // rotated element is sized by its true footprint rather than the inflated
 // axis-aligned world AABB. The collider's quaternion (from
 // extractPositionAndQuaternion) then orients that box.
-const extractWorldBoxDescription = element => {
-    const size = getUnrotatedWorldBoxSize(element.getBody());
+const extractWorldBoxDescription = (element, excluded?: Set<any>) => {
+    const size = getUnrotatedWorldBoxSize(element.getBody(), excluded);
 
     // Fall back to the legacy path if there is no measurable geometry.
     if (!size) {
@@ -218,8 +241,9 @@ const extractWorldBoxDescription = element => {
     };
 };
 
-export const extractSphereDescription = element => {
-    const radius = getWorldBoundingSphereRadius(element.getBody()) ?? element.boundingSphere.radius;
+export const extractSphereDescription = (element, excluded?: Set<any>) => {
+    const radius =
+        getWorldBoundingSphereRadius(element.getBody(), excluded) ?? element.boundingSphere.radius;
 
     return {
         radius,
@@ -229,19 +253,21 @@ export const extractSphereDescription = element => {
 
 // Static box colliders use the world-space AABB so imported models get
 // correctly sized colliders even when their geometry is offset.
-export const getBoxDescriptionForElement = element => ({
+// `excluded` holds the bodies of trigger areas attached below the element: their
+// geometry is not part of the element's collider.
+export const getBoxDescriptionForElement = (element, excluded?: Set<any>) => ({
     ...DEFAULT_BOX_DESCRIPTION,
-    ...extractWorldBoxDescription(element),
+    ...extractWorldBoxDescription(element, excluded),
 });
 
-export const getSphereDescriptionForElement = element => ({
+export const getSphereDescriptionForElement = (element, excluded?: Set<any>) => ({
     ...DEFAULT_SPHERE_DESCRIPTION,
-    ...extractSphereDescription(element),
+    ...extractSphereDescription(element, excluded),
 });
 
-export const getPlayerDescriptionForElement = element => ({
+export const getPlayerDescriptionForElement = (element, excluded?: Set<any>) => ({
     ...DEFAULT_PLAYER_DESCRIPTION,
-    ...extractWorldBoxDescription(element),
+    ...extractWorldBoxDescription(element, excluded),
 });
 
 // Vertices of the element's own geometry, expressed in the frame its compound
