@@ -8,6 +8,7 @@ import { buildGLTFLoader } from "../loaders/GLTFLoader";
 import { buildFBXLoader } from "../loaders/FBXLoader";
 import { buildOBJMTLLoader } from "../loaders/OBJMTLLoader";
 import SkeletonUtils from "./SkeletonUtils";
+import { moveRotationBelowRoot, retargetClips } from "./collada";
 
 import { prepareModel, processMaterial } from "../lib/meshUtils";
 import { holdSharedResources } from "../lib/sharedResources";
@@ -338,7 +339,8 @@ class Models extends EventDispatcher {
             return false;
         }
 
-        const { scene, animations, extension, collisionVariants } = modelData;
+        const { scene, extension, collisionVariants } = modelData;
+        let { animations } = modelData;
 
         // Debug: Log model structure
         console.log(`[Mage] Creating model "${name}":`, {
@@ -387,8 +389,7 @@ class Models extends EventDispatcher {
 
         // Use SkeletonUtils.clone for models with skinned meshes OR animations
         // Regular clone() doesn't properly handle skeleton binding
-        const useSkeletonClone =
-            extension !== EXTENSIONS.COLLADA && (hasAnimations(animations) || hasSkinnedMeshes);
+        const useSkeletonClone = hasAnimations(animations) || hasSkinnedMeshes;
 
         try {
             if (useSkeletonClone) {
@@ -399,6 +400,15 @@ class Models extends EventDispatcher {
         } catch (cloneError) {
             console.error(`[Mage] Error cloning model "${name}":`, cloneError);
             return false;
+        }
+
+        if (extension === EXTENSIONS.COLLADA) {
+            if (hasAnimations(animations)) {
+                animations = retargetClips(animations, scene, model);
+            }
+            if (hasSkinnedMeshes) {
+                moveRotationBelowRoot(model);
+            }
         }
 
         // Reset root transform inherited from FBX/model file.
