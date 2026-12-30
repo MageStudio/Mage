@@ -368,10 +368,18 @@ export class World {
 
     updateBodyState = ({ uuid, state }) => {
         if (this.hasElement(uuid)) {
-            this.elements[uuid].state = {
-                ...this.elements[uuid].state,
-                ...state,
-            };
+            const element = this.elements[uuid];
+            const old = element.state;
+            const merged = { ...old, ...state };
+
+            // One-shot requests (jump, jumpCut) must survive until the next physics
+            // step: a later state without them must not overwrite an unprocessed one.
+            if (element.type === TYPES.PLAYER && old) {
+                if (old.jump && !merged.jump) merged.jump = old.jump;
+                if (old.jumpCut && !merged.jumpCut) merged.jumpCut = old.jumpCut;
+            }
+
+            element.state = merged;
         }
     };
 

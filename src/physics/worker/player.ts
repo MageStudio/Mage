@@ -424,13 +424,12 @@ export const handlePlayerUpdate = (
 
     // Short hop — cut a rising speed once, after the jump of the same tick
     if (jumpCut) {
+        // A plain number is a factor applied to any rising speed; an object sets a limit
+        const { above, factor } =
+            typeof jumpCut === "number" ? { above: 0, factor: jumpCut } : jumpCut;
         const current = body.getLinearVelocity();
-        if (current.y() > jumpCut.above) {
-            const cutVel = new Ammo.btVector3(
-                current.x(),
-                current.y() * jumpCut.factor,
-                current.z(),
-            );
+        if (current.y() > above) {
+            const cutVel = new Ammo.btVector3(current.x(), current.y() * factor, current.z());
             body.setLinearVelocity(cutVel);
             Ammo.destroy(cutVel);
         }
@@ -444,6 +443,10 @@ export const handlePlayerUpdate = (
     } else if (!contacts.ground) {
         body._leaving = false;
     }
+
+    // A jump request is one-shot: clear it every time it is processed, so a request
+    // kept by World.updateBodyState never repeats (even without a jumpSpeed).
+    if (jump) state.jump = false;
 
     const isMoving =
         movement && (movement.forward || movement.backwards || movement.left || movement.right);
