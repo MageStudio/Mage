@@ -17,7 +17,7 @@ a single ES module.
   UI helpers and a few third-party namespaces (`THREE`, `rxjs`, `xstate`, inferno).
 - `src/core/Scene.ts`: THREE scene, renderer and element list. `src/core/Level.ts`: base class
   for levels and the frame loop. Also in `src/core/`: `config.ts`, `Instancing.ts` (opt-in
-  InstancedMesh batching of repeated model meshes), `universe.ts` (uuid to element
+  InstancedMesh batching of repeated model meshes whose materials draw alike), `universe.ts` (uuid to element
   lookup), `Assets.ts`, `Importer.ts` and `Exporter.ts` (level data in and out), `Stats.ts`,
   `window.ts`, and `src/core/input/` (keyboard, mouse, gamepad).
 - `src/entities/Entity.ts` and `src/entities/Element.ts`: base classes. Also `src/entities/camera.ts`
