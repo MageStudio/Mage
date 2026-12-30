@@ -8,6 +8,7 @@ jest.mock("../Scene", () => ({
         updateCameraFollow: jest.fn(),
         render: () => mockCalls.push("scene.render"),
         renderGizmoLayer: () => mockCalls.push("scene.renderGizmoLayer"),
+        endCameraShake: () => mockCalls.push("scene.endCameraShake"),
         update: jest.fn(() => mockCalls.push("scene.update")),
         getCameraBody: () => mockCamera,
     },
@@ -79,5 +80,16 @@ describe("Level.render", () => {
         expect(mockCalls.indexOf("ui.updateLabels")).toBeGreaterThan(
             mockCalls.indexOf("scene.update"),
         );
+    });
+
+    test("S5 removes the camera shake right after the gizmo layer and before anything reads the camera", () => {
+        const level = new Level({});
+        level.requestNextAnimationFrame = jest.fn();
+        level.render();
+
+        const end = mockCalls.indexOf("scene.endCameraShake");
+        expect(end).toBe(mockCalls.indexOf("scene.renderGizmoLayer") + 1);
+        expect(end).toBeLessThan(mockCalls.indexOf("scene.update"));
+        expect(end).toBeLessThan(mockCalls.indexOf("ui.updateLabels"));
     });
 });

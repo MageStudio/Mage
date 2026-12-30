@@ -10,6 +10,7 @@ jest.mock("../Scene", () => ({
         updateCameraFollow: jest.fn(),
         render: () => mockCalls.push("scene.render"),
         renderGizmoLayer: () => mockCalls.push("scene.renderGizmoLayer"),
+        endCameraShake: jest.fn(),
         update: jest.fn(),
         getCameraBody: () => ({}),
         dispose: () => mockCalls.push("scene.dispose"),
