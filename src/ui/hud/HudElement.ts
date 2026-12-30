@@ -1,4 +1,6 @@
 import { applyAnchor, isValidAnchor } from "./anchors";
+import { isShownOn, normalizeShowOn } from "./device";
+import type { HudShowOn } from "./device";
 import { HUD_HIDDEN_CLASS, HUD_HOLD_CLASS, HUD_PRESSED_CLASS } from "./styles";
 
 export const TYPES = {
@@ -33,6 +35,7 @@ export interface HudDefinition {
     anchor?: string;
     offset?: HudOffset;
     visible?: boolean;
+    showOn?: HudShowOn;
     style?: Record<string, string>;
 }
 
@@ -54,6 +57,7 @@ export class HudElement {
     declare type: string;
     declare editMode: boolean;
     declare visible: boolean;
+    declare showOn: HudShowOn;
     declare listeners: Record<HudEventName, Map<HudEventHandler, ListenerEntry>>;
     declare element: any;
     declare anchor: string;
@@ -64,7 +68,7 @@ export class HudElement {
     declare holdCleanup: Array<() => void>;
 
     constructor(definition: HudDefinition = {}, { editMode = false }: HudOptions = {}) {
-        const { id, name, type, text, value, placeholder, anchor, offset, visible, style } =
+        const { id, name, type, text, value, placeholder, anchor, offset, visible, showOn, style } =
             definition;
 
         if (!isValidType(type)) {
@@ -79,6 +83,7 @@ export class HudElement {
         this.type = type;
         this.editMode = editMode;
         this.visible = visible !== false;
+        this.showOn = normalizeShowOn(showOn, name);
         this.listeners = {
             click: new Map(),
             change: new Map(),
@@ -177,18 +182,19 @@ export class HudElement {
     }
 
     isVisible(): boolean {
-        return this.visible;
+        return this.editMode ? this.visible : this.visible && isShownOn(this.showOn);
     }
 
     applyVisibility(): void {
         const { element, visible, editMode } = this;
+        const shown = visible && isShownOn(this.showOn);
 
         if (editMode) {
             element.style.removeProperty("display");
             element.classList.toggle(HUD_HIDDEN_CLASS, !visible);
         } else {
             element.classList.remove(HUD_HIDDEN_CLASS);
-            if (visible) {
+            if (shown) {
                 element.style.removeProperty("display");
             } else {
                 element.style.setProperty("display", "none");

@@ -2,6 +2,7 @@ import Config from "../../core/config";
 import { HudElement, isValidType } from "./HudElement";
 import type { HudDefinition } from "./HudElement";
 import { isValidAnchor } from "./anchors";
+import { isTouchDevice } from "./device";
 import { HUD_CLASS, injectStyles } from "./styles";
 import { LabelHandle, LABELS_CLASS, updateLabel, getContainerSize } from "./labels";
 import type { LabelDefinition } from "./labels";
@@ -190,6 +191,10 @@ class HudUI {
         const options = { width, height, editMode: this.editMode };
 
         this.labels.forEach(handle => updateLabel(handle, camera, options));
+    }
+
+    isTouchDevice(): boolean {
+        return isTouchDevice();
     }
 
     isEditMode(): boolean {
