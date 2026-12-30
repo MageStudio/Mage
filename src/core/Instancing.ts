@@ -39,6 +39,9 @@ export interface InstancingStats {
 // Every frame compares the values games animate. The rest are compared for one member in this many
 // per frame, so a change to one of those is drawn within as many frames.
 const FULL_COMPARE_INTERVAL = 16;
+// A mesh that left its batch may come back after this many frames. The wait doubles each time it
+// leaves, so that one whose material a script keeps changing does not force a rebuild for ever.
+const FIRST_WAIT = 60;
 const EDITOR_LAYERS_MASK = (1 << 1) | (1 << 2);
 // Built on first use so that importing this module never needs a full THREE.Matrix4.
 let zeroScaleMatrix: Matrix4 = null;
@@ -81,7 +84,6 @@ const isEligible = (mesh: any): boolean => {
     if (!mesh.geometry || !mesh.material) return false;
     if (Array.isArray(mesh.material) || hasCustomShader(mesh.material)) return false;
     if ((mesh.layers.mask & EDITOR_LAYERS_MASK) !== 0) return false;
-    if (mesh.userData.mageInstancingEjected === true) return false;
     return true;
 };
 
@@ -137,6 +139,9 @@ export class Instancing {
     declare elementsVersion: number;
     declare groups: InstancingGroup[];
     declare frame: number;
+    /** Meshes that left a batch: how long they wait, and the frame they may come back. */
+    declare waiting: WeakMap<Object3D, { wait: number; until: number }>;
+    declare nextReturn: number;
 
     constructor() {
         this.enabled = false;
@@ -144,6 +149,8 @@ export class Instancing {
         this.elementsVersion = -1;
         this.groups = [];
         this.frame = 0;
+        this.waiting = new WeakMap();
+        this.nextReturn = Infinity;
     }
 
     isEnabled(): boolean {
@@ -158,6 +165,8 @@ export class Instancing {
         this.enabled = enabled;
 
         if (enabled) {
+            this.waiting = new WeakMap();
+            this.nextReturn = Infinity;
             this.dirty = true;
         } else {
             this.clear();
@@ -191,6 +200,9 @@ export class Instancing {
             this.dirty = true;
         }
 
+        this.frame++;
+        if (this.frame >= this.nextReturn) this.dirty = true;
+
         // The instance matrices copied below must be this frame's, not last frame's.
         scene.autoUpdate = false;
         scene.updateMatrixWorld();
@@ -211,7 +223,6 @@ export class Instancing {
     sync(): boolean {
         const elements = new Set(Scene.elements);
         let valid = true;
-        this.frame++;
 
         this.groups.forEach(group => {
             let changed = false;
@@ -280,7 +291,10 @@ export class Instancing {
     eject(member: InstancingMember): void {
         member.ejected = true;
         showMesh(member.mesh);
-        member.mesh.userData.mageInstancingEjected = true;
+        const wait = 2 * (this.waiting.get(member.mesh)?.wait || FIRST_WAIT / 2);
+        // Rounded up, so that meshes that left at about the same time come back in one rebuild.
+        const until = Math.ceil((this.frame + wait) / FIRST_WAIT) * FIRST_WAIT;
+        this.waiting.set(member.mesh, { wait, until });
         this.dirty = true;
     }
 
@@ -290,6 +304,7 @@ export class Instancing {
         const copies = [...this.groups];
         this.removeGroups();
         this.dirty = false;
+        this.nextReturn = Infinity;
 
         const scene = Scene.getScene();
         // Meshes by geometry and shadows, then by materials that draw alike.
@@ -313,6 +328,12 @@ export class Instancing {
                 if (mesh === body || seen.has(mesh) || !isEligible(mesh)) return;
 
                 seen.add(mesh);
+                const until = this.waiting.get(mesh)?.until;
+                if (until > this.frame) {
+                    this.nextReturn = Math.min(this.nextReturn, until);
+                    return;
+                }
+
                 const key = groupKey(mesh);
                 const { material } = mesh;
                 const member = { mesh, material, element, matrix: null, ejected: false };

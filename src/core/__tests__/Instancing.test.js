@@ -298,10 +298,9 @@ describe("Instancing", () => {
     describe("ejection", () => {
         const expectEjected = mesh => {
             expect(mesh.visible).toBe(true);
-            expect(mesh.userData.mageInstancingEjected).toBe(true);
         };
 
-        test("replacing a member's material ejects it for good", () => {
+        test("replacing a member's material ejects it, and it stays out of the next regroups", () => {
             const elements = makeCopies(source, 3);
             Instancing.markDirty();
             Instancing.update();
@@ -350,7 +349,6 @@ describe("Instancing", () => {
             expect(Instancing.getStats()).toEqual({ groups: 0, meshes: 0 });
             leafMeshes(b).forEach(m => {
                 expect(m.visible).toBe(true);
-                expect(m.userData.mageInstancingEjected).toBeUndefined();
             });
         });
     });
@@ -474,6 +472,54 @@ describe("Instancing", () => {
         expect(Instancing.getStats()).toEqual({ groups: 2, meshes: 6 });
     });
 
+    describe("a mesh that left its batch", () => {
+        const frames = count => {
+            for (let i = 0; i < count; i++) Instancing.update();
+        };
+
+        test("comes back once its script has settled, as when a level sets itself up", () => {
+            const elements = makeSeparateCopies(source, 3);
+            Instancing.markDirty();
+            Instancing.update();
+            elements.forEach(element => element.setColor(0x00ffff));
+            Instancing.update();
+            expect(Instancing.getStats()).toEqual({ groups: 0, meshes: 0 });
+
+            frames(120);
+
+            expect(Instancing.getStats()).toEqual({ groups: 2, meshes: 6 });
+            instancedMeshes().forEach(im => expect(im.material.color.getHex()).toBe(0x00ffff));
+        });
+
+        test("is tried less and less often while it keeps changing", () => {
+            const elements = makeSeparateCopies(source, 3);
+            const regroup = jest.spyOn(Instancing, "regroup");
+            Instancing.markDirty();
+
+            for (let i = 0; i < 2000; i++) {
+                elements[0].setColor(i);
+                Instancing.update();
+            }
+
+            expect(regroup.mock.calls.length).toBeLessThan(16);
+            expect(Instancing.getStats()).toEqual({ groups: 2, meshes: 4 });
+            regroup.mockRestore();
+        });
+
+        test("is judged afresh when instancing is switched off and on", () => {
+            const elements = makeSeparateCopies(source, 3);
+            Instancing.markDirty();
+            Instancing.update();
+            elements.forEach(element => element.setColor(0x00ffff));
+            Instancing.update();
+
+            Instancing.setEnabled(false);
+            Instancing.setEnabled(true);
+            Instancing.update();
+            expect(Instancing.getStats()).toEqual({ groups: 2, meshes: 6 });
+        });
+    });
+
     test("a shared material that starts to fade stops being batched", () => {
         const elements = makeCopies(source, 3);
         Instancing.markDirty();
@@ -591,9 +637,6 @@ describe("Instancing", () => {
         elements.forEach(e =>
             leafMeshes(e).forEach(m => {
                 expect(m.visible).toBe(true);
-                if (m !== ejectedMesh) {
-                    expect(m.userData.mageInstancingEjected).toBeUndefined();
-                }
             }),
         );
     });
