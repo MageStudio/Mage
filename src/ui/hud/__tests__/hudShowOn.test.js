@@ -52,7 +52,7 @@ describe("UI.isTouchDevice", () => {
 describe("showOn", () => {
     const display = h => h.element.style.display;
 
-    it("shows a touch element only on a touch device", () => {
+    it("S5: shows a touch element only on a touch device", () => {
         stubPointer(false);
         expect(display(UI.create(def({ showOn: "touch" })))).toBe("none");
         UI.clear();
@@ -60,7 +60,7 @@ describe("showOn", () => {
         expect(display(UI.create(def({ showOn: "touch" })))).toBe("");
     });
 
-    it("shows a no-touch element only on a non-touch device", () => {
+    it("S5: shows a no-touch element only on a non-touch device", () => {
         stubPointer(true);
         expect(display(UI.create(def({ showOn: "no-touch" })))).toBe("none");
         UI.clear();
@@ -68,13 +68,13 @@ describe("showOn", () => {
         expect(display(UI.create(def({ showOn: "no-touch" })))).toBe("");
     });
 
-    it("treats missing and all as always shown", () => {
+    it("S7: treats missing and all as always shown", () => {
         stubPointer(false);
         expect(display(UI.create(def()))).toBe("");
         expect(display(UI.create(def({ name: "b", showOn: "all" })))).toBe("");
     });
 
-    it("treats an unknown value as all and warns", () => {
+    it("S7: treats an unknown value as all and warns", () => {
         const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
         stubPointer(false);
         const handle = UI.create(def({ showOn: "tv" }));
