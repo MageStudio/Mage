@@ -60,6 +60,7 @@ import {
     applyMaterialChange,
     extractMaterialProperty,
 } from "../lib/meshUtils";
+import { releaseSharedResources } from "../lib/sharedResources";
 import { isTextureMapAllowedForMaterial } from "../materials/helpers";
 import { generateRandomName } from "../lib/uuid";
 import { tweenTo } from "../lib/easing";
@@ -1400,6 +1401,9 @@ export default class Element extends Entity {
 
     disposeBody(): void {
         super.disposeBody();
+
+        // First: what the other copies of this model still use must survive the disposals below.
+        releaseSharedResources(this.getBody());
 
         if (hasMaterial(this.getBody())) {
             disposeTextures(this.getBody());

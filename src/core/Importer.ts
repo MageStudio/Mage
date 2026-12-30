@@ -44,6 +44,7 @@ import MirrorElement from "../fx/materials/MirrorElement";
 import Element from "../entities/Element";
 import type Entity from "../entities/Entity";
 import { Color, Object3D } from "three";
+import { ownMaterials } from "../lib/meshUtils";
 import Universe from "./universe";
 import Images from "../images/Images";
 import Scene from "./Scene";
@@ -675,6 +676,9 @@ export class Importer {
             }
         }
 
+        // What each model name was last read from, so that copies of a model read its file once.
+        const loadedModels = new Map<string, { source: string; result: any }>();
+
         // Use for...of to properly await async completeElementCreation calls
         for (const elementData of elements) {
             try {
@@ -691,18 +695,30 @@ export class Importer {
                     // Load the model first if it's not already loaded
                     // This handles page refresh in the editor where models need to be reloaded
                     if (assetPath) {
-                        const loadResult = await Models.loadAssetByPath(
-                            assetPath,
-                            name,
-                            dependencies,
-                        );
-                        if (!loadResult) {
-                            console.warn(`[Mage] Failed to load model "${name}" from ${assetPath}`);
+                        const source = JSON.stringify([assetPath, dependencies]);
+                        const loaded = loadedModels.get(name);
+
+                        // Another file can use the same name, or a script can load over it.
+                        if (loaded?.source !== source || Models.map[name] !== loaded.result) {
+                            const result = await Models.loadAssetByPath(
+                                assetPath,
+                                name,
+                                dependencies,
+                            );
+                            if (result) {
+                                loadedModels.set(name, { source, result });
+                            } else {
+                                console.warn(
+                                    `[Mage] Failed to load model "${name}" from ${assetPath}`,
+                                );
+                            }
                         }
                     }
 
                     const model = Models.create(name, { assetPath, dependencies, ...rest });
                     if (model) {
+                        // The saved colour, opacity... belong to this copy only.
+                        ownMaterials(model.getBody());
                         await Importer.completeElementCreation(model, elementData, options);
                     } else {
                         console.warn(
