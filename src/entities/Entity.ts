@@ -29,8 +29,8 @@ import {
     FLAT_ENTITY_SUBTYPES,
     FLAT_ENTITY_TYPES,
 } from "./constants";
-import { tweenTo } from "../lib/easing";
-import type { TweenOptions } from "../lib/easing";
+import { startTween } from "../lib/easing";
+import type { TweenHandle, TweenOptions } from "../lib/easing";
 import type { Object3D } from "three";
 import type { LabelDefinition, LabelHandle } from "../ui/hud/labels";
 import type { HierarchyNode, HierarchyOptions } from "../core/Scene";
@@ -103,6 +103,8 @@ export interface EntityJSON {
     [key: string]: any;
 }
 
+export type MovementKind = "position" | "rotation" | "scale" | "opacity";
+
 export default class Entity extends EventDispatcher {
     declare options: EntityOptions;
     declare dynamicScripts: ScriptEntry[];
@@ -119,6 +121,7 @@ export default class Entity extends EventDispatcher {
     declare name: string;
     declare stateMachine: any;
     declare scriptsEnabled: boolean;
+    declare movements: Partial<Record<MovementKind, TweenHandle>>;
 
     constructor(options: EntityOptions = {}) {
         const { serializable = true, tag = "", tags = [] } = options;
@@ -138,6 +141,7 @@ export default class Entity extends EventDispatcher {
         this.isMage = true;
         this.parent = false;
         this.disposed = false;
+        this.movements = {};
 
         this.entityType = ENTITY_TYPES.UNKNOWN;
         this.entitySubtype = ENTITY_TYPES.UNKNOWN;
@@ -514,6 +518,8 @@ export default class Entity extends EventDispatcher {
     }
 
     dispose(): void {
+        this.stopMovements();
+
         if (this.hasLabel()) {
             this.removeLabel();
         }
@@ -868,6 +874,46 @@ export default class Entity extends EventDispatcher {
         }
     }
 
+    /**
+     * Runs a tween as this entity's movement of the given kind. A newer movement of the same
+     * kind stops the previous one: no more updates, no onComplete, and its promise resolves.
+     */
+    protected startMovement(
+        kind: MovementKind,
+        origin: any,
+        target: any,
+        options: TweenOptions,
+    ): Promise<any> {
+        this.stopMovement(kind);
+
+        const { onComplete } = options;
+        const handle: TweenHandle = startTween(origin, target, {
+            ...options,
+            onComplete: () => {
+                if (this.movements[kind] === handle) {
+                    delete this.movements[kind];
+                }
+                if (onComplete) onComplete();
+            },
+        });
+
+        this.movements[kind] = handle;
+
+        return handle.promise;
+    }
+
+    stopMovement(kind: MovementKind): void {
+        const handle = this.movements[kind];
+        if (handle) {
+            delete this.movements[kind];
+            handle.stop();
+        }
+    }
+
+    stopMovements(): void {
+        (Object.keys(this.movements) as MovementKind[]).forEach(kind => this.stopMovement(kind));
+    }
+
     scaleTo(
         scale: Vector3Like = this.getScale(),
         time = 250,
@@ -877,7 +923,7 @@ export default class Entity extends EventDispatcher {
         const target = { x, y, z, ...scale };
         const onUpdate = (value: Vector3Like) => !this.isDisposed() && this.setScale(value);
 
-        return tweenTo({ x, y, z }, target, { ...options, time, onUpdate });
+        return this.startMovement("scale", { x, y, z }, target, { ...options, time, onUpdate });
     }
 
     rotateTo(
@@ -889,7 +935,7 @@ export default class Entity extends EventDispatcher {
         const target = { x, y, z, ...rotation };
         const onUpdate = (value: Vector3Like) => !this.isDisposed() && this.setRotation(value);
 
-        return tweenTo({ x, y, z }, target, { ...options, time, onUpdate });
+        return this.startMovement("rotation", { x, y, z }, target, { ...options, time, onUpdate });
     }
 
     goTo(
@@ -901,7 +947,7 @@ export default class Entity extends EventDispatcher {
         const target = { x, y, z, ...position };
         const onUpdate = (value: Vector3Like) => !this.isDisposed() && this.setPosition(value);
 
-        return tweenTo({ x, y, z }, target, { ...options, time, onUpdate });
+        return this.startMovement("position", { x, y, z }, target, { ...options, time, onUpdate });
     }
 
     setUuid = (uuid: string): void => {

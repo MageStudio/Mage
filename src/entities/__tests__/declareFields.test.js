@@ -13,7 +13,10 @@ jest.mock("xstate", () => ({
         onTransition: jest.fn(),
     })),
 }));
-jest.mock("../../lib/easing", () => ({ tweenTo: jest.fn(() => Promise.resolve()) }));
+jest.mock("../../lib/easing", () => ({
+    tweenTo: jest.fn(() => Promise.resolve()),
+    startTween: jest.fn(() => ({ promise: Promise.resolve(), stop: jest.fn() })),
+}));
 
 import { BoxGeometry, MeshBasicMaterial, Mesh } from "three";
 import Box from "../base/Box";

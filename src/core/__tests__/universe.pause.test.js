@@ -16,3 +16,21 @@ describe("Universe pause hooks", () => {
         expect(b.onResume).toHaveBeenCalledTimes(1);
     });
 });
+
+describe("Universe passes when an element is disposed mid-pass", () => {
+    test.each(["update", "onPhysicsUpdate", "onPause", "onResume"])(
+        "%s skips an entity removed by an earlier script",
+        method => {
+            const universe = new Universe();
+            const b = { [method]: jest.fn() };
+            const a = {
+                [method]: jest.fn(() => universe.remove("b")),
+            };
+            universe.reality = { a, b };
+
+            expect(() => universe[method](16)).not.toThrow();
+            expect(a[method]).toHaveBeenCalledTimes(1);
+            expect(b[method]).not.toHaveBeenCalled();
+        },
+    );
+});
