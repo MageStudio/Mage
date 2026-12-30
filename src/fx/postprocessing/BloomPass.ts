@@ -3,6 +3,7 @@
  */
 import {
     AdditiveBlending,
+    NoBlending,
     LinearFilter,
     RGBAFormat,
     ShaderMaterial,
@@ -31,6 +32,8 @@ export default class BloomPass extends Pass {
     declare renderTargetY: WebGLRenderTarget;
     declare copyUniforms: { [uniform: string]: any };
     declare materialCopy: ShaderMaterial;
+    declare baseUniforms: { [uniform: string]: any };
+    declare materialBase: ShaderMaterial;
     declare convolutionUniforms: { [uniform: string]: any };
     declare materialConvolution: ShaderMaterial;
     declare fsQuad: FullScreenQuad;
@@ -62,6 +65,15 @@ export default class BloomPass extends Pass {
             fragmentShader: copyShader.fragmentShader,
             blending: AdditiveBlending,
             transparent: true,
+        });
+
+        // plain copy of the scene picture, used when drawing straight to the canvas
+        this.baseUniforms = UniformsUtils.clone(copyShader.uniforms);
+        this.materialBase = new ShaderMaterial({
+            uniforms: this.baseUniforms,
+            vertexShader: copyShader.vertexShader,
+            fragmentShader: copyShader.fragmentShader,
+            blending: NoBlending,
         });
 
         // convolution material
@@ -123,8 +135,29 @@ export default class BloomPass extends Pass {
 
         if (maskActive) renderer.state.buffers.stencil.setTest(true);
 
-        renderer.setRenderTarget(readBuffer);
-        if (this.clear) renderer.clear();
-        this.fsQuad.render(renderer);
+        // The blur is added on top of the scene picture, so the renderer must
+        // not auto clear the target between the two draws.
+        const oldAutoClear = renderer.autoClear;
+        renderer.autoClear = false;
+        try {
+            if (this.renderToScreen) {
+                // Last pass: the canvas holds no picture yet, so copy the scene
+                // there first and add the blur on top. No buffer swap is needed.
+                renderer.setRenderTarget(null);
+                if (this.clear) renderer.clear();
+
+                this.baseUniforms["tDiffuse"].value = readBuffer.texture;
+                this.fsQuad.material = this.materialBase;
+                this.fsQuad.render(renderer);
+
+                this.fsQuad.material = this.materialCopy;
+            } else {
+                renderer.setRenderTarget(readBuffer);
+                if (this.clear) renderer.clear();
+            }
+            this.fsQuad.render(renderer);
+        } finally {
+            renderer.autoClear = oldAutoClear;
+        }
     }
 }
