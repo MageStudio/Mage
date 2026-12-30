@@ -2,7 +2,8 @@
 // and removed again by `Ammo.destroy`, so a test can assert exactly which
 // objects survive a call. Objects returned by getters are NOT recorded (like
 // real Ammo, they are references into Bullet memory and must not be destroyed).
-const METHOD = /^(get|set|is|add|calculate|apply|activate|initialize|perform|remove|[xyzw]$)/;
+const METHOD =
+    /^(get|set|is|add|update|calculate|apply|activate|initialize|perform|remove|[xyzw]$)/;
 
 const wrap = (target, extra = {}) =>
     new Proxy(target, {
@@ -59,6 +60,7 @@ export const installFakeAmmo = () => {
         "btDefaultVehicleRaycaster",
         "btRaycastVehicle",
         "btGhostObject",
+        "ConcreteContactResultCallback",
     ].forEach(type => {
         Ammo[type] = track(type);
     });
@@ -90,6 +92,18 @@ export const installFakeAmmo = () => {
         log.push(`destroy:${obj.__type}`);
     };
 
+    // Pointers: every object gets a stable number on first use. wrapPointer hands
+    // back whatever the test passed in as the "raw pointer".
+    const pointers = new WeakMap();
+    let nextPointer = 1;
+    Ammo.getPointer = obj => {
+        if (!pointers.has(obj)) pointers.set(obj, nextPointer++);
+        return pointers.get(obj);
+    };
+    Ammo.wrapPointer = ptr => ptr;
+    Ammo.btManifoldPoint = {};
+    Ammo.btCollisionObjectWrapper = {};
+
     Ammo.liveTypes = () => [...live].map(o => o.__type).sort();
 
     global.Ammo = Ammo;
@@ -99,7 +113,7 @@ export const installFakeAmmo = () => {
 // A dynamics world stand-in that records the order of removals in `log`.
 export const makeDynamicsWorld = log => {
     const target = {};
-    ["removeRigidBody", "removeAction", "removeCollisionObject"].forEach(name => {
+    ["removeRigidBody", "removeAction", "removeCollisionObject", "contactTest"].forEach(name => {
         target[name] = jest.fn(() => {
             log.push(name);
         });

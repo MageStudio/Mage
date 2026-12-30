@@ -17,7 +17,7 @@ a single ES module.
   UI helpers and a few third-party namespaces (`THREE`, `rxjs`, `xstate`, inferno).
 - `src/core/Scene.ts`: THREE scene, renderer and element list. `src/core/Level.ts`: base class
   for levels and the frame loop. Also in `src/core/`: `config.ts`, `Instancing.ts` (opt-in
-  InstancedMesh batching of repeated model meshes), `universe.ts` (uuid to element
+  InstancedMesh batching of repeated model meshes whose materials draw alike), `universe.ts` (uuid to element
   lookup), `Assets.ts`, `Importer.ts` and `Exporter.ts` (level data in and out), `Stats.ts`,
   `window.ts`, and `src/core/input/` (keyboard, mouse, gamepad).
 - `src/entities/Entity.ts` and `src/entities/Element.ts`: base classes. Also `src/entities/camera.ts`
@@ -29,8 +29,11 @@ a single ES module.
   `src/physics/constants.ts`, `src/physics/utils.ts`, `src/physics/hitbox.ts`: collider constants
   and helpers.
 - `src/physics/worker/index.ts`: message switch running inside the worker. Also
-  `src/physics/worker/world.ts`, `elements.ts`, `vehicles.ts`, `player.ts`, `effects.ts` and
-  `src/physics/worker/lib/` in the same folder.
+  `src/physics/worker/world.ts`, `elements.ts`, `vehicles.ts`, `player.ts`, `effects.ts`,
+  `triggers.ts` and `src/physics/worker/lib/` in the same folder. `triggers.ts` holds trigger areas:
+  they live outside the dynamics world (never added to it, so no manifolds, no response, no
+  `ELEMENT.COLLISION`), and once per tick `World.calculateTriggers` runs `contactTest` per trigger and
+  sends `ELEMENT.TRIGGER.ENTER` / `LEAVE` for the difference. With no trigger it runs no test.
 - `src/runner/GameRunner.ts` and `src/router/Router.ts`: level registry, lifecycle and
   hash-based routing.
 - `src/state/`: `mage.state`, the game state store. `index.ts` is the `State` singleton (immutable
@@ -43,17 +46,27 @@ a single ES module.
   (`index.ts`, `HudElement.ts`, `anchors.ts`, `styles.ts`). Built per level from
   `Config.ui(path).hud` and cleared on dispose; has an edit mode used by the editor. It also holds
   entity labels (`labels.ts`): `Entity.setLabel` creates a DOM label in a `.mage-labels` layer
-  (first child of `.mage-hud`) that `UI.updateLabels(camera)` projects every frame.
+  (first child of `.mage-hud`) that `UI.updateLabels(camera)` projects every frame. Buttons and labels
+  also report `press`/`release` (shared pointer and keyboard sources, released on leave, cancel, hide,
+  remove, blur, hidden document and edit mode) and answer `isPressed()`; `UI.clear()` drops held
+  state without calling `release` handlers.
 - `src/scripts/`: `BaseScript.ts`, `StaticScript.ts`, `Scripts.ts` and `src/scripts/builtin/`.
 - `src/lights/`, `src/materials/`, `src/models/`, `src/images/`, `src/audio/`, `src/video/`,
   `src/loaders/`, `src/controls/`: asset managers and feature modules.
+- `src/audio/`: `Audio.ts` owns the AudioContext, the master gain (default 1), the buffer map and
+  `setEditMode` (no sound starts while on). `sound.ts` (with `ambientSound.ts` and
+  `directionalSound.ts`) plays through "voices": one source node and gain per playing copy
+  (a source node starts once and cannot pause, so a pause records the position and a resume
+  makes a new source). Graph: source, voice gain, (panner), the sound's `volumeNode`, master.
+  Up to 8 copies per sound in `mode: "overlap"`; `play`, `pause`, `stop` and `setVolume` act on
+  every copy. The sound's own volume (default 1, 0 to 1) lives in `Sound.volume`.
 - `src/fx/`: materials (water, ocean, mirror), scenery (sky, skybox), shaders, particles,
   post-processing.
 - `src/lib/`: shared helpers (math, uuid, colour, easing, feature detection, URL and query).
 - `src/env.ts`: reads engine settings such as `MAGE_ASSETS_BASE_URL` from the host page.
 - `config/index.js` and `config/rollup.main.js`: rollup configuration; the build output goes
   to the gitignored `dist/mage.js`.
-- `scripts/verify-compound-colliders.js`, `scripts/verify-hull-colliders.js` and `scripts/verify-player-collider.js`: collider checks.
+- `scripts/verify-compound-colliders.js`, `scripts/verify-hull-colliders.js`, `scripts/verify-player-collider.js` and `scripts/verify-triggers.js`: collider and trigger checks on the real Ammo build (`npm run verify:physics`).
 - `__mocks__/`, `jest.config.js`, `babel.config.js`, `eslint.config.js`: tooling. `tsconfig.json`
   (typecheck, `npm run typecheck`) and `tsconfig.build.json` (declaration output to the gitignored `dist/types`,
   run by `npm run build` after rollup; `scripts/copy-declarations.js` copies hand-written sibling
@@ -95,6 +108,10 @@ a single ES module.
    input, then calls `onPause` on the level and `Universe`; `resume()` reverses it.
    `GameRunner.restart()` defers (`setTimeout 0`) a dispose of the current level and a `start` of
    the same path and options, and concurrent calls share one promise.
+   Entity movements (`goTo`, `rotateTo`, `scaleTo`, `fadeTo`) are `startTween` handles kept one per
+   kind in `Entity.movements`: a newer movement of the same kind, or `dispose()`, stops the older
+   one (no more updates, `onComplete` never runs, its promise resolves). `onComplete` runs only on
+   a real finish; non-positive or non-finite times become 1 ms.
 9. The state level boundary: `Router.start` calls `State._start(Config.state(null))` once, after
    `Config.setConfig` and before the first `startLevel`, which sets the history limit and runs the
    optional restore (`persist.slot`). `GameRunner.createNewLevel` calls `State._beginLevel()` right

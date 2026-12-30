@@ -1,5 +1,6 @@
 import dispatcher from "./lib/dispatcher";
 import world from "./world";
+import { markMoved } from "./triggers";
 
 import { applyMatrix4ToVector3 } from "./lib/math";
 
@@ -350,26 +351,14 @@ const makeChildDescriptor = (shape, index) => ({
     radius: shape.radius || 0.5,
 });
 
-// Realize a parent element and its rigidly-attached children as ONE rigid body
-// backed by a btCompoundShape. shapes[0] is the parent (root) collider at local
-// identity; the rest are children at their parent-relative transforms. Rotating
-// the single body rotates every child collider for free — no per-frame sync.
-export const addCompound = data => {
-    const {
-        uuid,
-        position,
-        quaternion,
-        mass = 0,
-        friction = 2,
-        kinematic = false,
-        collisionEvents = false,
-        ccdRadius = 0,
-        shapes = [],
-    } = data;
-
+// Build the btCompoundShape for a `shapes` list (same format as ADD.COMPOUND and
+// ADD.TRIGGER: shapes[0] is the root collider, every shape carries its placement
+// relative to the element) plus the childMap that maps child index to uuid. The
+// compound does not own its leaf shapes: whoever destroys it destroys
+// `compound.childShapes` and `compound.resources` too.
+export const buildCompoundShape = (shapes: any[] = []) => {
     const compound = new Ammo.btCompoundShape();
     const childMap = [];
-    // The compound does not own its leaf shapes; disposeBody destroys them.
     const leaves = [];
     compound.childShapes = leaves;
 
@@ -393,6 +382,28 @@ export const addCompound = data => {
 
         childMap.push(makeChildDescriptor(shape, index));
     });
+
+    return { compound, childMap };
+};
+
+// Realize a parent element and its rigidly-attached children as ONE rigid body
+// backed by a btCompoundShape. shapes[0] is the parent (root) collider at local
+// identity; the rest are children at their parent-relative transforms. Rotating
+// the single body rotates every child collider for free — no per-frame sync.
+export const addCompound = data => {
+    const {
+        uuid,
+        position,
+        quaternion,
+        mass = 0,
+        friction = 2,
+        kinematic = false,
+        collisionEvents = false,
+        ccdRadius = 0,
+        shapes = [],
+    } = data;
+
+    const { compound, childMap } = buildCompoundShape(shapes);
 
     const body = createRigidBody(compound, {
         uuid,
@@ -458,6 +469,8 @@ export const setChildTransform = data => {
             descriptor.localPosition = { x: p.x, y: p.y, z: p.z };
             descriptor.localQuaternion = { x: q.x, y: q.y, z: q.z, w: q.w };
         });
+        // A moved child counts as a visitor of triggers, even inside a static body.
+        markMoved(child.uuid);
 
         Ammo.destroy(origin);
         Ammo.destroy(rotation);
@@ -484,6 +497,7 @@ export const setPosition = data => {
     // A script is moving this collider — promote it from static to kinematic so
     // it carries resting bodies and doesn't let them tunnel through.
     ensureKinematic(body);
+    markMoved(uuid);
 
     // This is the new authoritative position for the kinematic body.
     body.kinematicPosition = { x: position.x, y: position.y, z: position.z };
@@ -509,6 +523,8 @@ export const setPosition = data => {
 export const resetElement = data => {
     const { uuid, position, quaternion } = data;
     const { body } = world.getElement(uuid);
+    // resetElement doesn't promote to kinematic, so say explicitly that a script moved it.
+    markMoved(uuid);
 
     const transform = new Ammo.btTransform();
 
@@ -561,6 +577,7 @@ export const setQuaternion = data => {
     // A script is rotating this collider — promote it from static to kinematic
     // so it carries resting bodies and doesn't let them tunnel through.
     ensureKinematic(body);
+    markMoved(uuid);
 
     const transform = new Ammo.btTransform();
     body.getWorldTransform(transform);

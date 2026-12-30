@@ -86,6 +86,7 @@ export class Particles {
         if (this.isRegisteredEmitter(_emitter)) {
             const Emitter = this.get(_emitter);
             emitter = new Emitter(options);
+            this.keepEmitSettings(emitter, options);
         } else if (this.isValidEmitter(_emitter)) {
             emitter = _emitter;
         } else {
@@ -104,6 +105,17 @@ export class Particles {
         }
 
         return emitter;
+    }
+
+    // The presets build their config from named options only; keep the Emit Mode ones so they
+    // survive a save and load. Nothing is emitted here.
+    keepEmitSettings(emitter: any, options: any): void {
+        const { emitMode, emitDuration } = options || {};
+
+        if (emitMode !== undefined && emitter.setEmitMode) emitter.setEmitMode(emitMode);
+        if (emitDuration !== undefined && emitter.setEmitDuration) {
+            emitter.setEmitDuration(emitDuration);
+        }
     }
 
     handleSingleParticleEmitterCreation(emitter: any): void {

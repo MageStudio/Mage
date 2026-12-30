@@ -140,6 +140,16 @@ export default class ParticleEmitterGroup extends Entity {
         }
     }
 
+    /**
+     * Plays every member with the group's Emit Mode, duration and position.
+     */
+    play({ position }: { position?: Vector3Like } = {}): void {
+        const mode = this.getEmitMode();
+        const duration = this.getEmitDuration();
+
+        this.system.forEach(emitter => emitter.playAs(mode, duration, position));
+    }
+
     // Override in subclasses to rebuild from particleConfig
     rebuild(): void {}
 

@@ -10,6 +10,7 @@ import { buildOBJMTLLoader } from "../loaders/OBJMTLLoader";
 import SkeletonUtils from "./SkeletonUtils";
 
 import { prepareModel, processMaterial } from "../lib/meshUtils";
+import { holdSharedResources } from "../lib/sharedResources";
 import { buildAssetId } from "../lib/utils/assets";
 import { ROOT, COLLISION_DEPENDENCY_PREFIX } from "../lib/constants";
 import { ASSETS_MODEL_LOAD_FAIL, DEPRECATIONS } from "../lib/messages";
@@ -424,6 +425,9 @@ class Models extends EventDispatcher {
             ...elementOptions,
             body: preparedBody,
         });
+
+        // Every copy shares the geometries and textures of the file.
+        holdSharedResources(preparedBody);
 
         element.setEntityType(ENTITY_TYPES.MODEL.TYPE);
         element.setEntitySubtype(ENTITY_TYPES.MODEL.SUBTYPES.DEFAULT);

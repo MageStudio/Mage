@@ -50,6 +50,16 @@ const leafMeshes = element => {
     return meshes;
 };
 
+// Copies that each have their own material, as the models of a loaded level do.
+const makeSeparateCopies = (source, count) =>
+    Array.from({ length: count }, () => {
+        const body = source.clone();
+        body.traverse(child => {
+            if (child.isMesh) child.material = child.material.clone();
+        });
+        return makeModel(body);
+    });
+
 describe("Instancing", () => {
     let source;
 
@@ -137,17 +147,31 @@ describe("Instancing", () => {
             expect(batchedCount()).toBe(0);
         });
 
-        test("transparent materials are never instanced", () => {
+        test.each([
+            ["faded", { opacity: 0.5 }],
+            ["not writing depth, as a see-through material from a file", { depthWrite: false }],
+            ["additive", { blending: THREE.AdditiveBlending }],
+            ["masked by an alpha map", { alphaMap: new THREE.Texture() }],
+            ["using a texture that may have holes", { map: new THREE.Texture() }],
+        ])("a transparent material that is %s is never instanced", (_, options) => {
             const geometry = new THREE.BoxGeometry(1, 1, 1);
-            const material = new THREE.MeshStandardMaterial({ transparent: true });
-            [1, 2].forEach(() => {
+            const material = new THREE.MeshStandardMaterial({ transparent: true, ...options });
+            Array.from({ length: 3 }, () => {
                 const group = new THREE.Group();
                 group.add(new THREE.Mesh(geometry, material));
                 makeModel(group);
             });
+            Instancing.update();
+
+            expect(Instancing.getStats()).toEqual({ groups: 0, meshes: 0 });
+        });
+
+        test("setOpacity(1), which every loaded model gets, does not prevent instancing", () => {
+            makeCopies(source, 3).forEach(element => element.setOpacity(1));
             Instancing.markDirty();
             Instancing.update();
-            expect(batchedCount()).toBe(0);
+
+            expect(Instancing.getStats()).toEqual({ groups: 2, meshes: 6 });
         });
 
         test("meshes of an element with an animation handler are never instanced", () => {
@@ -329,6 +353,142 @@ describe("Instancing", () => {
                 expect(m.userData.mageInstancingEjected).toBeUndefined();
             });
         });
+    });
+
+    describe("copies with their own, equal materials", () => {
+        const batchOf = mesh => instancedMeshes().find(im => im.geometry === mesh.geometry);
+        const draw = () => {
+            Instancing.markDirty();
+            Instancing.update();
+        };
+
+        test("are batched, and drawn with a material no element uses", () => {
+            const elements = makeSeparateCopies(source, 3);
+            draw();
+
+            expect(Instancing.getStats()).toEqual({ groups: 2, meshes: 6 });
+            const used = elements.flatMap(leafMeshes).map(mesh => mesh.material);
+            instancedMeshes().forEach(im => expect(used).not.toContain(im.material));
+        });
+
+        test("changing the first copy ejects only that copy", () => {
+            const elements = makeSeparateCopies(source, 3);
+            draw();
+
+            const mesh = leafMeshes(elements[0])[0];
+            mesh.material.color.set(0x0000ff);
+            Instancing.update();
+
+            expect(mesh.visible).toBe(true);
+            expect(batchOf(mesh).count).toBe(2);
+            expect(batchOf(mesh).material.color.getHex()).toBe(0xff0000);
+        });
+
+        test.each([
+            ["side", THREE.DoubleSide],
+            ["flatShading", true],
+            ["onBeforeCompile", () => {}],
+            ["normalMap", new THREE.Texture()],
+        ])("a change of %s, rarely made, is noticed within 16 frames", (key, value) => {
+            const elements = makeSeparateCopies(source, 3);
+            draw();
+
+            const mesh = leafMeshes(elements[1])[0];
+            mesh.material[key] = value;
+            for (let i = 0; i < 16; i++) Instancing.update();
+
+            expect(mesh.visible).toBe(true);
+            expect(batchOf(mesh).count).toBe(2);
+        });
+
+        test("our material copies are reused by a regroup and disposed when switched off", () => {
+            makeSeparateCopies(source, 3);
+            draw();
+            const materials = instancedMeshes().map(im => im.material);
+            const disposed = jest.fn();
+            materials.forEach(material => material.addEventListener("dispose", disposed));
+
+            draw();
+            expect(instancedMeshes().map(im => im.material)).toEqual(materials);
+            expect(disposed).not.toHaveBeenCalled();
+
+            Instancing.setEnabled(false);
+            expect(disposed).toHaveBeenCalledTimes(2);
+        });
+
+        test("a material with a custom shader is left alone: it may not work in a batch", () => {
+            makeSeparateCopies(source, 3).forEach(element => {
+                const [first, second] = leafMeshes(element);
+                first.material.onBeforeCompile = () => {};
+                second.material = new THREE.ShaderMaterial();
+            });
+            draw();
+
+            expect(Instancing.getStats()).toEqual({ groups: 0, meshes: 0 });
+        });
+
+        test("a material that clone() cannot reproduce is left alone", () => {
+            const elements = makeSeparateCopies(source, 3);
+            elements.flatMap(leafMeshes).forEach(({ material }) => (material.custom = 1));
+            draw();
+
+            expect(Instancing.getStats()).toEqual({ groups: 0, meshes: 0 });
+        });
+    });
+
+    // THREE prepares a material's program for single objects or for batches, not for both.
+    test("a batch never draws with the material its meshes use on their own", () => {
+        const materials = makeCopies(source, 3)
+            .flatMap(leafMeshes)
+            .map(mesh => mesh.material);
+        Instancing.markDirty();
+        Instancing.update();
+
+        expect(instancedMeshes()).toHaveLength(2);
+        instancedMeshes().forEach(im => expect(materials).not.toContain(im.material));
+    });
+
+    test("a batch is drawn with the solid objects, before anything see-through", () => {
+        makeCopies(source, 3).forEach(element => element.setOpacity(1));
+        Instancing.markDirty();
+        Instancing.update();
+
+        expect(instancedMeshes()).toHaveLength(2);
+        instancedMeshes().forEach(im => expect(im.material.transparent).toBe(false));
+    });
+
+    test("changing a shared material changes the whole batch, without breaking it up", () => {
+        const elements = makeCopies(source, 3);
+        Instancing.markDirty();
+        Instancing.update();
+
+        const [mesh] = leafMeshes(elements[0]);
+        mesh.material.color.set(0x0000ff);
+        Instancing.update();
+        const batched = instancedMeshes().find(im => im.geometry === mesh.geometry);
+        expect(batched.material.color.getHex()).toBe(0x0000ff);
+
+        mesh.material.side = THREE.DoubleSide;
+        for (let i = 0; i < 16; i++) Instancing.update();
+        expect(batched.material.side).toBe(THREE.DoubleSide);
+        expect(Instancing.getStats()).toEqual({ groups: 2, meshes: 6 });
+    });
+
+    test("a shared material that starts to fade stops being batched", () => {
+        const elements = makeCopies(source, 3);
+        Instancing.markDirty();
+        Instancing.update();
+
+        elements[0].setOpacity(0.4);
+        Instancing.update();
+
+        expect(Instancing.getStats()).toEqual({ groups: 0, meshes: 0 });
+        elements.flatMap(leafMeshes).forEach(mesh => expect(mesh.visible).toBe(true));
+
+        elements[0].setOpacity(1);
+        Instancing.markDirty();
+        Instancing.update();
+        expect(Instancing.getStats()).toEqual({ groups: 2, meshes: 6 });
     });
 
     test("regroup disposes every old InstancedMesh and never the shared geometry or material", () => {

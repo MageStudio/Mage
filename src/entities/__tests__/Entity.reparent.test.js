@@ -22,7 +22,10 @@ jest.mock("../../core/universe", () => ({
     remove: jest.fn(),
     getByUUID: jest.fn(),
 }));
-jest.mock("../../lib/easing", () => ({ tweenTo: jest.fn(() => Promise.resolve()) }));
+jest.mock("../../lib/easing", () => ({
+    tweenTo: jest.fn(() => Promise.resolve()),
+    startTween: jest.fn(() => ({ promise: Promise.resolve(), stop: jest.fn() })),
+}));
 jest.mock("../../lib/meshUtils", () => ({
     isScene: jest.fn(() => false),
     serializeQuaternion: jest.fn(q => q && { x: q.x, y: q.y, z: q.z, w: q.w }),

@@ -156,20 +156,29 @@ export class Universe {
         });
     };
 
+    // Scripts can dispose other entities mid-pass, so each key is looked up again and skipped
+    // if its entity is gone.
+    private eachLive(callback: (element: Entity) => void): void {
+        Object.keys(this.reality).forEach(k => {
+            const element = this.reality[k];
+            if (element) callback(element);
+        });
+    }
+
     update(dt: number): void {
-        Object.keys(this.reality).forEach(k => this.reality[k].update(dt));
+        this.eachLive(element => element.update(dt));
     }
 
     onPhysicsUpdate(dt: number): void {
-        Object.keys(this.reality).forEach(k => this.reality[k].onPhysicsUpdate(dt));
+        this.eachLive(element => element.onPhysicsUpdate(dt));
     }
 
     onPause(): void {
-        Object.keys(this.reality).forEach(k => this.reality[k].onPause());
+        this.eachLive(element => element.onPause());
     }
 
     onResume(): void {
-        Object.keys(this.reality).forEach(k => this.reality[k].onResume());
+        this.eachLive(element => element.onResume());
     }
 
     bigfreeze = (): void => {

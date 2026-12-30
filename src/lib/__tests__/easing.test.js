@@ -25,6 +25,7 @@ import {
     EASING_EVENTS,
     FUNCTIONS,
     tweenTo,
+    startTween,
     pauseAllTweens,
     resumeAllTweens,
     clearAllTweens,
@@ -282,6 +283,94 @@ describe("easing.js", () => {
             jest.useRealTimers();
 
             await expect(promise).resolves.toBe(created[0]);
+        });
+    });
+
+    describe("startTween", () => {
+        let Between;
+        let created;
+
+        const makeTween = () => {
+            const tween = { _listeners: {} };
+            tween.time = jest.fn(() => tween);
+            tween.easing = jest.fn(() => tween);
+            tween.loop = jest.fn(() => tween);
+            tween.pause = jest.fn(() => tween);
+            tween.play = jest.fn(() => tween);
+            tween.on = jest.fn((event, cb) => {
+                tween._listeners[event] = cb;
+                return tween;
+            });
+            return tween;
+        };
+
+        beforeEach(() => {
+            Between = require("between.js").default;
+            clearAllTweens();
+            created = [];
+            Between.mockReset();
+            Between.mockImplementation(() => {
+                const tween = makeTween();
+                created.push(tween);
+                return tween;
+            });
+        });
+
+        test("onComplete runs once when the tween completes, and the promise resolves", async () => {
+            const onComplete = jest.fn();
+            const { promise } = startTween(0, 1, { time: 100, onComplete });
+
+            created[0]._listeners.complete();
+            created[0]._listeners.complete();
+
+            await promise;
+            expect(onComplete).toHaveBeenCalledTimes(1);
+        });
+
+        test("stop pauses the tween, resolves the promise and ignores a later complete", async () => {
+            const onComplete = jest.fn();
+            const { promise, stop } = startTween(0, 1, { time: 100, onComplete });
+
+            stop();
+            created[0]._listeners.complete();
+
+            await promise;
+            expect(created[0].pause).toHaveBeenCalled();
+            expect(onComplete).not.toHaveBeenCalled();
+        });
+
+        test("a stopped tween is not played again by resumeAllTweens", () => {
+            const { stop } = startTween(0, 1, { time: 100 });
+            stop();
+
+            resumeAllTweens();
+
+            expect(created[0].play).not.toHaveBeenCalled();
+        });
+
+        test.each([0, -1, NaN, Infinity, undefined])("time %p becomes 1 ms", time => {
+            startTween(0, 1, { time });
+            expect(created[0].time).toHaveBeenCalledWith(1);
+        });
+
+        test("an infinite loop resolves later but never calls onComplete, and stop clears it", async () => {
+            jest.useFakeTimers();
+            const onComplete = jest.fn();
+            const { promise } = startTween(0, 1, { time: 100, loop: LOOPING.BOUNCE, onComplete });
+            jest.advanceTimersByTime(200);
+            jest.useRealTimers();
+
+            await promise;
+            expect(onComplete).not.toHaveBeenCalled();
+        });
+
+        test("stopping an infinite loop pauses it", () => {
+            jest.useFakeTimers();
+            const { stop } = startTween(0, 1, { time: 100, loop: LOOPING.BOUNCE });
+            stop();
+            jest.useRealTimers();
+
+            expect(created[0].pause).toHaveBeenCalled();
         });
     });
 });

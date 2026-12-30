@@ -133,7 +133,8 @@ class HudUI {
     }
 
     clear(): void {
-        this.elements.forEach(handle => handle.dispose());
+        // Level end: drop held state and listeners without calling release handlers.
+        this.elements.forEach(handle => handle.dispose({ release: false }));
         this.elements.clear();
     }
 

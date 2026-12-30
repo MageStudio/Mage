@@ -14,8 +14,8 @@ export const DELAY_FACTOR = 0.02;
 export const DELAY_STEP = 1;
 export const DELAY_MIN_VALUE = 0.2;
 export const DELAY_NORMAL_VALUE = 40;
-export const VOLUME = 2;
-export const DEFAULT_AUDIO_NODE_VOLUME = 5;
+export const VOLUME = 1;
+export const DEFAULT_AUDIO_NODE_VOLUME = 1;
 export const DEFAULT_AUDIO_NODE_RAMP_TIME = 100; // value in ms
 
 export const AUDIO_RAMPS = {
@@ -99,6 +99,7 @@ export class Audio {
     declare buffersMap: Record<string, AudioBuffer | null>;
     declare audioAssets: AudioAssets;
     declare currentLevel: string;
+    declare editMode: boolean;
 
     constructor() {
         this.masterVolumeNode = null;
@@ -109,6 +110,7 @@ export class Audio {
         this.audioAssets = {};
 
         this.currentLevel = ROOT;
+        this.editMode = false;
     }
 
     reset(): void {
@@ -118,6 +120,21 @@ export class Audio {
     setCurrentLevel = (level: string): void => {
         this.currentLevel = level;
     };
+
+    /**
+     * While on, no sound starts and the ones playing are stopped. Same naming as `UI.setEditMode`.
+     */
+    setEditMode(editMode: boolean): void {
+        this.editMode = Boolean(editMode);
+
+        if (this.editMode) {
+            [...this.levelSounds].forEach(sound => sound.stop());
+        }
+    }
+
+    isEditMode(): boolean {
+        return this.editMode;
+    }
 
     hasContext(): boolean {
         return !!this.context;

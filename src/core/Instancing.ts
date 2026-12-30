@@ -1,4 +1,5 @@
 import { InstancedMesh, Matrix4 } from "three";
+import { hasCustomShader, hasSameLook, isOpaqueMaterial, isSameMaterial } from "../lib/materials";
 import Scene from "./Scene";
 import type { BufferGeometry, Material, Mesh, Object3D } from "three";
 import type Element from "../entities/Element";
@@ -6,6 +7,7 @@ import type Entity from "../entities/Entity";
 
 export interface InstancingMember {
     mesh: any;
+    material: Material;
     element: Entity;
     matrix: Matrix4 | null;
     ejected: boolean;
@@ -13,7 +15,16 @@ export interface InstancingMember {
 
 export interface InstancingGroup {
     geometry: BufferGeometry;
-    material: Material;
+    /**
+     * What the batch is drawn with: always our own copy. THREE prepares a material's program for
+     * single objects or for an InstancedMesh, so one that is used for both draws wrongly. Never
+     * `transparent`, so that the batch is drawn with the solid objects.
+     */
+    material: any;
+    /** The material every member uses, when it is one object: changing it changes the batch. */
+    shared: any;
+    /** Whether the members' materials are marked transparent (see isOpaqueMaterial). */
+    transparent: boolean;
     castShadow: boolean;
     receiveShadow: boolean;
     instancedMesh: InstancedMesh;
@@ -25,6 +36,9 @@ export interface InstancingStats {
     meshes: number;
 }
 
+// Every frame compares the values games animate. The rest are compared for one member in this many
+// per frame, so a change to one of those is drawn within as many frames.
+const FULL_COMPARE_INTERVAL = 16;
 const EDITOR_LAYERS_MASK = (1 << 1) | (1 << 2);
 // Built on first use so that importing this module never needs a full THREE.Matrix4.
 let zeroScaleMatrix: Matrix4 = null;
@@ -34,9 +48,20 @@ const getZeroScaleMatrix = (): Matrix4 => {
 };
 
 const groupKey = (mesh: any): string =>
-    `${mesh.geometry.uuid}|${mesh.material.uuid}|${Boolean(mesh.castShadow)}|${Boolean(
-        mesh.receiveShadow,
-    )}`;
+    [
+        mesh.geometry.uuid,
+        Boolean(mesh.castShadow),
+        Boolean(mesh.receiveShadow),
+        Boolean(mesh.material.transparent),
+    ].join("|");
+
+// Makes `copy` draw like `material`. Returns false when it cannot.
+const copyMaterial = (copy: any, material: any): boolean => {
+    copy.copy(material);
+    copy.transparent = false;
+    copy.needsUpdate = true;
+    return isSameMaterial(copy, material);
+};
 
 const hasHiddenAncestor = (mesh: Object3D): boolean => {
     let current = mesh.parent;
@@ -54,7 +79,7 @@ const isEligible = (mesh: any): boolean => {
     // Hidden by someone else: leave it alone (a mesh hidden by instancing was already shown).
     if (mesh.visible === false) return false;
     if (!mesh.geometry || !mesh.material) return false;
-    if (Array.isArray(mesh.material) || mesh.material.transparent) return false;
+    if (Array.isArray(mesh.material) || hasCustomShader(mesh.material)) return false;
     if ((mesh.layers.mask & EDITOR_LAYERS_MASK) !== 0) return false;
     if (mesh.userData.mageInstancingEjected === true) return false;
     return true;
@@ -111,12 +136,14 @@ export class Instancing {
     declare dirty: boolean;
     declare elementsVersion: number;
     declare groups: InstancingGroup[];
+    declare frame: number;
 
     constructor() {
         this.enabled = false;
         this.dirty = false;
         this.elementsVersion = -1;
         this.groups = [];
+        this.frame = 0;
     }
 
     isEnabled(): boolean {
@@ -179,29 +206,36 @@ export class Instancing {
 
     /**
      * Writes changed matrices and ejects invalid members.
-     * Returns true when nothing was ejected.
+     * Returns true when the groups are still valid.
      */
     sync(): boolean {
         const elements = new Set(Scene.elements);
-        let ejected = false;
+        let valid = true;
+        this.frame++;
 
         this.groups.forEach(group => {
             let changed = false;
 
+            if (group.shared && !this.followShared(group)) {
+                valid = false;
+                return;
+            }
+
             group.members.forEach((member, index) => {
-                const { mesh, element } = member;
+                const { mesh, material, element } = member;
 
                 if (member.ejected) return;
 
                 if (
                     mesh.geometry !== group.geometry ||
-                    mesh.material !== group.material ||
+                    mesh.material !== material ||
+                    (!group.shared && !this.isUpToDate(group, material, index)) ||
                     Boolean(mesh.castShadow) !== group.castShadow ||
                     Boolean(mesh.receiveShadow) !== group.receiveShadow ||
                     !elements.has(element)
                 ) {
                     this.eject(member);
-                    ejected = true;
+                    valid = false;
                     return;
                 }
 
@@ -217,7 +251,30 @@ export class Instancing {
             if (changed) group.instancedMesh.instanceMatrix.needsUpdate = true;
         });
 
-        return !ejected;
+        return valid;
+    }
+
+    isUpToDate(group: InstancingGroup, material: any, index = 0): boolean {
+        if (Boolean(material.transparent) !== group.transparent) return false;
+        return (this.frame + index) % FULL_COMPARE_INTERVAL === 0
+            ? isSameMaterial(material, group.material)
+            : hasSameLook(material, group.material);
+    }
+
+    /**
+     * Copies a change of the shared material to the batch. Returns false when the meshes can no
+     * longer be drawn as one, for example because they started to fade.
+     */
+    followShared(group: InstancingGroup): boolean {
+        const { shared, material } = group;
+        if (this.isUpToDate(group, shared)) return true;
+
+        return (
+            Boolean(shared.transparent) === group.transparent &&
+            !hasCustomShader(shared) &&
+            isOpaqueMaterial(shared) &&
+            copyMaterial(material, shared)
+        );
     }
 
     eject(member: InstancingMember): void {
@@ -229,11 +286,14 @@ export class Instancing {
 
     /** Rebuilds every group from the current scene elements. */
     regroup(): void {
-        this.clear();
+        // Reusing our material copies saves THREE from setting each one up again.
+        const copies = [...this.groups];
+        this.removeGroups();
         this.dirty = false;
 
         const scene = Scene.getScene();
-        const buckets = new Map<string, InstancingMember[]>();
+        // Meshes by geometry and shadows, then by materials that draw alike.
+        const buckets = new Map<string, InstancingMember[][]>();
         const seen = new Set<Object3D>();
 
         Scene.elements.forEach(element => {
@@ -254,44 +314,76 @@ export class Instancing {
 
                 seen.add(mesh);
                 const key = groupKey(mesh);
+                const { material } = mesh;
+                const member = { mesh, material, element, matrix: null, ejected: false };
 
                 if (!buckets.has(key)) buckets.set(key, []);
-                buckets.get(key).push({ mesh, element, matrix: null, ejected: false });
+                const alike = buckets
+                    .get(key)
+                    .find(([first]) => isSameMaterial(first.material, material));
+                if (alike) alike.push(member);
+                else buckets.get(key).push([member]);
             });
         });
 
-        buckets.forEach(members => {
-            if (members.length < 2) return;
+        buckets.forEach(sets =>
+            sets.forEach(members => {
+                const [{ mesh: first, material: source }] = members;
+                if (members.length < 2 || !isOpaqueMaterial(source)) return;
 
-            const { mesh: first } = members[0];
-            const instancedMesh = new InstancedMesh(first.geometry, first.material, members.length);
+                const reusable = copies.findIndex(
+                    copy =>
+                        copy.geometry === first.geometry && isSameMaterial(copy.material, source),
+                );
+                const material =
+                    reusable >= 0 ? copies.splice(reusable, 1)[0].material : source.clone();
+                if (reusable < 0 && !copyMaterial(material, source)) {
+                    // It has something copy() does not know about: leave the meshes alone.
+                    material.dispose();
+                    return;
+                }
 
-            instancedMesh.castShadow = Boolean(first.castShadow);
-            instancedMesh.receiveShadow = Boolean(first.receiveShadow);
-            instancedMesh.frustumCulled = false;
-            // Picks must always land on the real element, never on the batch.
-            instancedMesh.raycast = () => {};
-            instancedMesh.userData.mageInstancing = true;
+                const instancedMesh = new InstancedMesh(first.geometry, material, members.length);
 
-            members.forEach(({ mesh }) => hideMesh(mesh));
+                instancedMesh.castShadow = Boolean(first.castShadow);
+                instancedMesh.receiveShadow = Boolean(first.receiveShadow);
+                instancedMesh.frustumCulled = false;
+                // Picks must always land on the real element, never on the batch.
+                instancedMesh.raycast = () => {};
+                instancedMesh.userData.mageInstancing = true;
 
-            scene.add(instancedMesh);
-            this.groups.push({
-                geometry: first.geometry,
-                material: first.material,
-                castShadow: instancedMesh.castShadow,
-                receiveShadow: instancedMesh.receiveShadow,
-                instancedMesh,
-                members,
-            });
-        });
+                members.forEach(({ mesh }) => hideMesh(mesh));
+
+                scene.add(instancedMesh);
+                this.groups.push({
+                    geometry: first.geometry,
+                    material,
+                    shared: members.every(member => member.material === source) ? source : null,
+                    transparent: Boolean(source.transparent),
+                    castShadow: instancedMesh.castShadow,
+                    receiveShadow: instancedMesh.receiveShadow,
+                    instancedMesh,
+                    members,
+                });
+            }),
+        );
+
+        copies.forEach(({ material }) => material.dispose());
+    }
+
+    /** Stops drawing in batches: every source mesh is shown again. */
+    clear(): void {
+        const copies = this.groups;
+        this.removeGroups();
+        copies.forEach(({ material }) => material.dispose());
     }
 
     /**
      * Removes every InstancedMesh and shows the source meshes again. Only the InstancedMesh is
-     * disposed: geometry and material belong to the asset cache and the live elements.
+     * disposed: geometry and material belong to the asset cache and the live elements, and our
+     * own material copies are the caller's to reuse or dispose.
      */
-    clear(): void {
+    removeGroups(): void {
         this.groups.forEach(({ instancedMesh, members }) => {
             members.forEach(({ mesh, ejected }) => {
                 if (!ejected) showMesh(mesh);

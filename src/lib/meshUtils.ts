@@ -12,6 +12,7 @@ import { omit } from "./object";
 import Config from "../core/config";
 import Lights from "../lights/Lights";
 import ToonMaterial from "../materials/Toon";
+import { isHeld } from "./sharedResources";
 import { MATERIALS, TEXTURES, UNDESIRED_SERIALISED_MATERIAL_PROPERTIES } from "./constants";
 
 export const setUpLightsAndShadows = mesh => {
@@ -126,7 +127,7 @@ export const disposeTextures = mesh => {
     if (hasMaterial(mesh)) {
         const _disposeTexture = material => {
             Object.values(TEXTURES).forEach(key => {
-                if (material[key]) {
+                if (material[key] && !isHeld(material[key])) {
                     material[key].dispose();
                 }
             });
@@ -142,10 +143,29 @@ export const disposeMaterial = mesh => {
 };
 
 export const disposeGeometry = mesh => {
-    if (hasGeometry(mesh)) {
+    if (hasGeometry(mesh) && !isHeld(mesh.geometry)) {
         // eslint-disable-next-line @typescript-eslint/no-unused-expressions
         mesh.geometry.dispose && mesh.geometry.dispose();
     }
+};
+
+/**
+ * Gives a body its own copy of every material, so that changing it cannot change another body.
+ * Meshes that shared one material still share one.
+ */
+export const ownMaterials = body => {
+    const copies = new Map();
+    const copy = material => {
+        if (!copies.has(material)) copies.set(material, material.clone());
+        return copies.get(material);
+    };
+
+    body.traverse(mesh => {
+        if (!hasMaterial(mesh)) return;
+        mesh.material = processMaterial(mesh.material, copy);
+        // Cascaded shadow maps patch each material, which clone() leaves behind.
+        setUpLightsAndShadows(mesh);
+    });
 };
 
 export const prepareModel = model => {

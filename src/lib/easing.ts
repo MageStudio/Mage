@@ -39,46 +39,82 @@ export interface TweenOptions {
     easing?: (k: number) => number;
     loop?: string | false;
     onUpdate?: (...args: any[]) => any;
+    onComplete?: () => void;
     repeat?: number;
 }
 
-export const tweenTo = (origin: any, target: any, options: TweenOptions = {}): Promise<any> =>
-    new Promise(resolve => {
-        const {
-            time,
-            easing = FUNCTIONS.Linear.None,
-            loop = LOOPING.NONE,
-            onUpdate = f => f,
-            repeat = undefined,
-        } = options;
+export interface TweenHandle {
+    promise: Promise<any>;
+    stop: () => void;
+}
 
-        const tween = new between(origin, target)
-            .time(time)
-            .easing(easing)
-            .on(EASING_EVENTS.UPDATE, onUpdate);
+// between.js emits NaN for a duration of 0 and never finishes for NaN or negative ones,
+// so anything that is not a positive finite number becomes a 1 ms tween.
+const MIN_TIME = 1;
+const sanitizeTime = (time: unknown): number =>
+    typeof time === "number" && Number.isFinite(time) && time > 0 ? time : MIN_TIME;
 
-        const infinite = loop && !repeat;
-        // TODO(ts): resolve() takes one argument, the extra `infinite` is ignored
-        // @ts-expect-error: known type error, see the TODO above
-        const onComplete = () => resolve(tween, infinite);
+export const startTween = (origin: any, target: any, options: TweenOptions = {}): TweenHandle => {
+    const {
+        easing = FUNCTIONS.Linear.None,
+        loop = LOOPING.NONE,
+        onUpdate = f => f,
+        onComplete,
+        repeat = undefined,
+    } = options;
+    const time = sanitizeTime(options.time);
 
-        liveTweens.add(tween);
+    let finished = false;
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
+    let resolvePromise: (value?: any) => void = () => {};
 
-        if (tweensPaused) {
-            tween.pause();
-        }
+    const tween = new between(origin, target)
+        .time(time)
+        .easing(easing)
+        .on(EASING_EVENTS.UPDATE, onUpdate);
 
-        if (loop) {
-            tween.loop(loop, repeat);
-        }
-
-        if (infinite) {
-            const timeToCompleteLoop = time * 2;
-            setTimeout(onComplete, timeToCompleteLoop);
-        } else {
-            tween.on(EASING_EVENTS.COMPLETE, () => {
-                liveTweens.delete(tween);
-                onComplete();
-            });
-        }
+    const promise = new Promise<any>(resolve => {
+        resolvePromise = () => resolve(tween);
     });
+
+    const infinite = loop && !repeat;
+
+    liveTweens.add(tween);
+
+    if (tweensPaused) {
+        tween.pause();
+    }
+
+    if (loop) {
+        tween.loop(loop, repeat);
+    }
+
+    const stop = () => {
+        if (finished) return;
+        finished = true;
+        liveTweens.delete(tween);
+        clearTimeout(timeoutId);
+        tween.pause();
+        resolvePromise();
+    };
+
+    if (infinite) {
+        // Looping forever never "completes": it only resolves the promise, as before.
+        timeoutId = setTimeout(() => {
+            if (!finished) resolvePromise();
+        }, time * 2);
+    } else {
+        tween.on(EASING_EVENTS.COMPLETE, () => {
+            if (finished) return;
+            finished = true;
+            liveTweens.delete(tween);
+            resolvePromise();
+            if (onComplete) onComplete();
+        });
+    }
+
+    return { promise, stop };
+};
+
+export const tweenTo = (origin: any, target: any, options: TweenOptions = {}): Promise<any> =>
+    startTween(origin, target, options).promise;

@@ -60,9 +60,9 @@ import {
     applyMaterialChange,
     extractMaterialProperty,
 } from "../lib/meshUtils";
+import { releaseSharedResources } from "../lib/sharedResources";
 import { isTextureMapAllowedForMaterial } from "../materials/helpers";
 import { generateRandomName } from "../lib/uuid";
-import { tweenTo } from "../lib/easing";
 import { populateMap, serializeMap } from "../lib/map";
 
 const COLLIDER_TAG = "collider";
@@ -1316,7 +1316,11 @@ export default class Element extends Entity {
 
     fadeTo(opacity = 1, time = 250, options: TweenOptions = {}): Promise<any> {
         const onUpdate = (value: number) => !this.isDisposed() && this.setOpacity(value);
-        return tweenTo(this.opacity, clamp(opacity, 0, 1), { ...options, time, onUpdate });
+        return this.startMovement("opacity", this.opacity, clamp(opacity, 0, 1), {
+            ...options,
+            time,
+            onUpdate,
+        });
     }
 
     setWireframe(flag = true): void {
@@ -1407,6 +1411,9 @@ export default class Element extends Entity {
 
     disposeBody(): void {
         super.disposeBody();
+
+        // First: what the other copies of this model still use must survive the disposals below.
+        releaseSharedResources(this.getBody());
 
         if (hasMaterial(this.getBody())) {
             disposeTextures(this.getBody());
