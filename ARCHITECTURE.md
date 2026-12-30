@@ -21,7 +21,8 @@ a single ES module.
   lookup), `Assets.ts`, `Importer.ts` and `Exporter.ts` (level data in and out), `Stats.ts`,
   `window.ts`, and `src/core/input/` (keyboard, mouse, gamepad).
 - `src/entities/Entity.ts` and `src/entities/Element.ts`: base classes. Also `src/entities/camera.ts`
-  (with the follow settings, whose three-free maths is in `src/entities/cameraFollow.ts`),
+  (with the follow settings, whose three-free maths is in `src/entities/cameraFollow.ts`, and
+  `camera.shake()`, whose maths is in `src/entities/cameraShake.ts`),
   `src/entities/base/` (Box, Sphere, Plane, Sprite, Label and other primitives) and
   `src/entities/animations/`.
 - `src/physics/index.ts`: main-thread physics facade. `src/physics/messages.ts`: message names.
@@ -79,16 +80,18 @@ a single ES module.
    calls `onStart` and resolves with the level.
 6. Each frame, `Level.render` (scheduled with `requestAnimationFrame`) runs
    `Scene.updateCameraFollow()`, which moves the scene camera towards its follow target unless
-   orbit, fly, first or third person controls are active, then `Instancing.update()` when
-   instancing is enabled. It draws, and only then updates particles, scene, entity labels
+   orbit, fly, first or third person controls are active and then adds the camera shake (`Camera.applyShake`,
+   a displacement of the drawn view only), then `Instancing.update()` when
+   instancing is enabled. It draws, takes the shake off again (`Scene.endCameraShake()`, so the camera's position is never
+   a shaken one for anything else), and only then updates particles, scene, entity labels
    (`UI.updateLabels`), assets, controls, stats and input. Following first means the camera sees
    where scripts and physics left the target.
 7. Entities that have colliders send `physics:add:*` messages to the worker. The worker steps
    the Ammo world and posts `physics:update` and collision messages back; `Physics` is an
    `EventDispatcher`, and `Scene` listens for `PHYSICS_EVENTS.UPDATE` to move bodies.
 8. `GameRunner.pause()` sets a paused flag on `GameRunner` and the level (`Level.render` keeps
-   drawing but skips updates, controls and assets, and passes 0 to the camera follow so it
-   holds), posts `physics:pause` through `Physics.pause()`, pauses tweens, suspends audio and
+   drawing but skips updates, controls and assets, and passes 0 to the camera follow and shake so they
+   hold), posts `physics:pause` through `Physics.pause()`, pauses tweens, suspends audio and
    input, then calls `onPause` on the level and `Universe`; `resume()` reverses it.
    `GameRunner.restart()` defers (`setTimeout 0`) a dispose of the current level and a `start` of
    the same path and options, and concurrent calls share one promise.
@@ -99,7 +102,19 @@ a single ES module.
    `disposeCurrentLevel` runs `running.dispose()` (so `onDispose` still sees `level`), then
    `State._endLevel()` (drops the level's subscriptions), `State._resetLevel()` (`level` back to
    `{}`) and `State.history.clear()`. `game` is untouched, also across `restart()`.
-10. Disposing a level calls `Physics.dispose()`, which sends `physics:terminate` and moves the
+10. Readings from the player body and from every body. `handlePlayerUpdate` reports `grounded` from
+   the dispatcher's contact manifolds that include the player: a contact within 0.02 whose normal
+   (oriented from the contact towards the player) points up. A wall touch or a ceiling does not
+   count, and `grounded` stays false from the tick a jump is applied until the player has left the
+   ground. Player state keys `stopAtWalls` (drops the sideways speed into a wall, also one just
+   ahead, found by short rays), `jumpSetsVelocity` (a jump sets the vertical speed instead of
+   adding an impulse) and `jumpCut: { above, factor }` (one-time, cleared after use, applied after
+   the jump of the same tick) arrive through `Physics.updateBodyState`. Every moving body's update
+   message carries `linearVelocity` (box, sphere, model, compound, player, vehicle chassis);
+   `Physics.handleBodyUpdate` stores it on the element, also when `applyPhysicsUpdate` is false,
+   and `Element.getLinearVelocity` returns it. `scripts/verify-player-collider.js` checks these on
+   the real Ammo build.
+11. Disposing a level calls `Physics.dispose()`, which sends `physics:terminate` and moves the
    state to TERMINATING.
 
 ## Boundaries and invariants

@@ -2,7 +2,14 @@ import { installFakeAmmo } from "./fakeAmmo";
 
 jest.mock("../world", () => ({
     __esModule: true,
-    default: { addRigidBody: jest.fn(), addElement: jest.fn() },
+    default: {
+        addRigidBody: jest.fn(),
+        addElement: jest.fn(),
+        // No contacts: the player update reads the dispatcher's manifolds
+        getDynamicsWorld: () => ({
+            getDispatcher: () => ({ getNumManifolds: () => 0 }),
+        }),
+    },
 }));
 jest.mock("../lib/dispatcher", () => ({
     __esModule: true,
