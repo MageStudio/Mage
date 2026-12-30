@@ -304,6 +304,8 @@ export class Physics extends EventDispatcher {
         const { eventName } = message;
 
         if (TRIGGER_EVENTS.includes(eventName)) {
+            // The worker is being torn down: this event belongs to the previous level.
+            if (this.isTerminating()) return;
             // Until the level's onStart() has run, scripts have no listeners yet.
             if (this.triggerEventsHeld) {
                 this.heldTriggerEvents.push(message);
@@ -418,6 +420,22 @@ export class Physics extends EventDispatcher {
         return found;
     }
 
+    // Descendants of `root` whose collider was switched off with disablePhysics(). They
+    // have no shape, but their meshes must stay out of the measurement of every collider
+    // around them: switching a collider off does not make its volume part of a neighbour.
+    collectDisabled(root: PhysicsElement): PhysicsElement[] {
+        const found: PhysicsElement[] = [];
+        const visit = el =>
+            (el.children || []).forEach(child => {
+                if (child._physicsDisabled && !(child.isPhysicsEnabled && child.isPhysicsEnabled())) {
+                    found.push(child);
+                }
+                visit(child);
+            });
+        visit(root);
+        return found;
+    }
+
     add(element: PhysicsElement, options: PhysicsAddOptions = {}): void {
         // A trigger is never a solid body, whoever asks.
         if (Config.physics().enabled && this.isTriggerElement(element)) {
@@ -452,8 +470,12 @@ export class Physics extends EventDispatcher {
             } = options;
 
             const uuid = element.uuid();
-            // A trigger attached below this element is not part of its collider.
-            const triggerBodies = new Set(this.collectTriggers(element).map(t => t.getBody()));
+            // A trigger, or a collider switched off, below this element is not part of its collider.
+            const triggerBodies = new Set(
+                [...this.collectTriggers(element), ...this.collectDisabled(element)].map(t =>
+                    t.getBody(),
+                ),
+            );
             const description: Record<string, any> = {
                 ...mapColliderTypeToDescription(colliderType)(
                     element,
@@ -767,6 +789,7 @@ export class Physics extends EventDispatcher {
         const colliderBodies = [
             ...colliders.map(c => c.getBody()),
             ...this.collectTriggers(root).map(t => t.getBody()),
+            ...this.collectDisabled(root).map(t => t.getBody()),
         ];
         const shaped = colliders.filter(
             element => (element.getPhysicsOptions() || {}).colliderType !== COLLIDER_TYPES.NONE,
@@ -915,8 +938,13 @@ export class Physics extends EventDispatcher {
         if (!Config.physics().enabled || !this.worker) return;
 
         const roots: PhysicsElement[] = [];
-        const owner = this.topmostPhysicsRoot(element);
-        if (owner && this.elements.includes(owner.uuid())) roots.push(owner);
+        // For a trigger element the solid root above it counts too: the solid colliders
+        // below the trigger are part of that body, and their baked sizes go stale.
+        [this.topmostPhysicsRoot(element), this.solidRootOf(element)].forEach(owner => {
+            if (owner && this.elements.includes(owner.uuid()) && !roots.includes(owner)) {
+                roots.push(owner);
+            }
+        });
 
         // A trigger is sized out of its own geometry and its ancestors' scale, so the
         // triggers below this element and the ones above it are stale too.
@@ -964,7 +992,9 @@ export class Physics extends EventDispatcher {
     updateCompoundMember(element: PhysicsElement): void {
         if (!Config.physics().enabled || !this.worker) return;
 
-        const root = this.topmostPhysicsRoot(element);
+        // The solid body the member is welded to; for a trigger element that is the solid
+        // root above it, whose solid descendants move with the trigger.
+        const root = this.solidRootOf(element);
         if (!root || root === element || !this.elements.includes(root.uuid())) return;
         if (this.pendingRefreshRoots.has(root.uuid())) return;
 
@@ -979,6 +1009,7 @@ export class Physics extends EventDispatcher {
             root,
             ...this.collectPhysicsSubtree(root),
             ...this.collectTriggers(root),
+            ...this.collectDisabled(root),
         ].map(c => c.getBody());
         const moved = [
             ...(this.isSolidCollider(element) ? [element] : []),
@@ -1145,7 +1176,9 @@ export class Physics extends EventDispatcher {
             visit(root);
             return found;
         })(element);
-        const excluded = [element, ...below].map(el => el.getBody());
+        const excluded = [element, ...below, ...this.collectDisabled(element)].map(el =>
+            el.getBody(),
+        );
 
         const shapes = this.buildCompoundShapes(element, position, invQuaternion, excluded);
         if (shapes.length === 0) return;

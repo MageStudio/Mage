@@ -82,3 +82,24 @@ describe("GameRunner.start with trigger events from the worker", () => {
         expect(order[order.length - 1]).toBe("later");
     });
 });
+
+describe("trigger events from the previous level's worker", () => {
+    test("an event that arrives while the old worker is terminating is dropped, not held", () => {
+        Physics.worker = { postMessage: jest.fn(), terminate: jest.fn() };
+        zone.dispatchEvent.mockClear();
+
+        Physics.dispose();
+        Physics.holdTriggerEvents();
+        // a late ENTER from the old worker, before it reports TERMINATE
+        Physics.handleWorkerMessages({ data: enter("visitor") });
+        Physics.handleWorkerMessages({ data: { event: PHYSICS_EVENTS.TERMINATE } });
+        Physics.releaseTriggerEvents();
+
+        expect(Physics.heldTriggerEvents).toEqual([]);
+        expect(zone.dispatchEvent).not.toHaveBeenCalled();
+
+        // the new worker's events are delivered again
+        Physics.handleWorkerMessages({ data: enter("visitor") });
+        expect(zone.dispatchEvent).toHaveBeenCalledTimes(1);
+    });
+});

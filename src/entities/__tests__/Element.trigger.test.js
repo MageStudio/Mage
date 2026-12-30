@@ -59,6 +59,7 @@ beforeEach(() => {
     Physics.movedMembers = new Map();
     Physics.triggerEventsHeld = false;
     Physics.heldTriggerEvents = [];
+    Physics.state = "READY";
     Physics.worker = { postMessage: jest.fn() };
 });
 
@@ -835,5 +836,129 @@ describe("held trigger events with a failing listener", () => {
         Physics.releaseTriggerEvents();
 
         expect(seen).toEqual(["b"]);
+    });
+});
+
+describe("a collider switched off with disablePhysics() stays out of the bodies around it", () => {
+    // A 2x2x2 platform with a 2x2x2 door 4 units to its side: the platform alone is 2 wide.
+    const platformWithDoor = () => {
+        const platform = makeElement("platform");
+        const door = makeElement("door", { position: { x: 4, y: 0, z: 0 } });
+        attach(platform, door);
+        platform.getBody().updateMatrixWorld(true);
+        return { platform, door };
+    };
+
+    it("a disabled solid child does not grow the root's size", () => {
+        const { platform, door } = platformWithDoor();
+        [platform, door].forEach(el => el.enablePhysics({ deferPhysics: true }));
+        Physics.realizeSubtree(platform);
+        Physics.worker.postMessage.mockClear();
+
+        door.disablePhysics();
+
+        const [compound] = sentOf(ADD.COMPOUND);
+        expect(compound.shapes).toHaveLength(1);
+        expect(compound.shapes[0].width).toBeCloseTo(2);
+        expect(compound.shapes[0].localPosition.x).toBeCloseTo(0);
+    });
+
+    it("a disabled trigger below a solid root does not grow it at the next rebuild", () => {
+        const { platform, door: zone } = platformWithDoor();
+        const other = makeElement("other", { position: { x: 0, y: 5, z: 0 } });
+        attach(platform, other);
+        platform.enablePhysics({ deferPhysics: true });
+        zone.enablePhysics({ trigger: true, deferPhysics: true });
+        Physics.realizeSubtree(platform);
+        Physics.realizeSubtree(zone);
+        zone.disablePhysics();
+        Physics.worker.postMessage.mockClear();
+
+        // a new collider under the platform rebuilds it
+        other.enablePhysics();
+
+        const compound = sentOf(ADD.COMPOUND).pop();
+        const rootShape = compound.shapes.find(shape => shape.childUuid === platform.uuid());
+        expect(rootShape.width).toBeCloseTo(2);
+        expect(rootShape.localPosition.x).toBeCloseTo(0);
+    });
+
+    it("a disabled child does not move its parent's leaf when the parent is moved", () => {
+        const root = makeElement("root");
+        const member = makeElement("member", { position: { x: 0, y: 5, z: 0 } });
+        const door = makeElement("door", { position: { x: 4, y: 0, z: 0 } });
+        attach(root, member);
+        attach(member, door);
+        [root, member, door].forEach(el => el.enablePhysics({ deferPhysics: true }));
+        Physics.realizeSubtree(root);
+        door.disablePhysics();
+        Physics.worker.postMessage.mockClear();
+
+        member.setPosition({ x: 1, y: 5, z: 0 });
+
+        const [message] = sentOf(ELEMENT.SET.CHILD_TRANSFORM);
+        const leaf = message.children.find(child => child.uuid === member.uuid());
+        expect(leaf.localPosition.x).toBeCloseTo(1);
+    });
+
+    it("a disabled child does not grow a standalone parent's body", () => {
+        const { platform, door } = platformWithDoor();
+        door.enablePhysics({ deferPhysics: true });
+        door.disablePhysics();
+        Physics.worker.postMessage.mockClear();
+
+        Physics.add(platform, { colliderType: "BOX" });
+
+        const [message] = sentOf(ADD.BOX);
+        expect(message.width).toBeCloseTo(2);
+    });
+});
+
+describe("moving or scaling a trigger that has solid colliders below it", () => {
+    // solid root > trigger > solid inner, all realized: the inner collider is a leaf of the
+    // root's compound, so it follows whatever its parent trigger does.
+    const build = () => {
+        const root = makeElement("root");
+        const zone = makeElement("zone", { position: { x: 0, y: 5, z: 0 } });
+        const inner = makeElement("inner", { position: { x: 0, y: 2, z: 0 } });
+        attach(root, zone);
+        attach(zone, inner);
+        root.enablePhysics({ deferPhysics: true });
+        zone.enablePhysics({ trigger: true, deferPhysics: true });
+        inner.enablePhysics({ deferPhysics: true });
+        Physics.realizeSubtree(root);
+        Physics.realizeSubtree(zone);
+        root.getBody().updateMatrixWorld(true);
+        Physics.worker.postMessage.mockClear();
+        return { root, zone, inner };
+    };
+
+    it("moving the trigger sends the new placement of the solid collider below it", () => {
+        const { root, zone, inner } = build();
+
+        zone.setPosition({ x: 3, y: 5, z: 0 });
+
+        const [message] = sentOf(ELEMENT.SET.CHILD_TRANSFORM);
+        expect(message.uuid).toBe(root.uuid());
+        const leaf = message.children.find(child => child.uuid === inner.uuid());
+        expect(leaf.localPosition.x).toBeCloseTo(3);
+        expect(leaf.localPosition.y).toBeCloseTo(7);
+        expect(sentOf(ELEMENT.SET.POSITION)).toHaveLength(0);
+    });
+
+    it("scaling the trigger rebuilds the solid root it sits under", () => {
+        const { root, zone } = build();
+
+        zone.setScale({ x: 2, y: 2, z: 2 });
+        flush();
+
+        const rebuilt = sent().filter(
+            m => m.event === ELEMENT.DISPOSE && m.uuid === root.uuid() && m.reason === "rebuild",
+        );
+        expect(rebuilt).toHaveLength(1);
+        const compound = sentOf(ADD.COMPOUND).find(m => m.uuid === root.uuid());
+        expect(compound).toBeDefined();
+        const innerShape = compound.shapes.find(shape => shape.childUuid !== root.uuid());
+        expect(innerShape.localPosition.y).toBeCloseTo(9);
     });
 });

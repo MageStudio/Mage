@@ -1399,7 +1399,7 @@ export default class Element extends Entity {
 
     setPosition(where: Vector3Like): void {
         super.setPosition(where);
-        if (Physics.hasElement(this)) {
+        if (Physics.hasElement(this) && !this.isTrigger()) {
             Physics.setElementPosition(this, this.getPosition());
         } else {
             // Not a realized body itself — but possibly a compound member whose
@@ -1411,7 +1411,7 @@ export default class Element extends Entity {
 
     setRotation(how: Vector3Like): void {
         super.setRotation(how);
-        if (Physics.hasElement(this)) {
+        if (Physics.hasElement(this) && !this.isTrigger()) {
             const quaternion = this.getQuaternion();
             Physics.setElementQuaternion(this, {
                 x: quaternion.x,
@@ -1426,7 +1426,7 @@ export default class Element extends Entity {
 
     setQuaternion({ x, y, z, w }: QuaternionLike): void {
         super.setQuaternion({ x, y, z, w });
-        if (Physics.hasElement(this)) {
+        if (Physics.hasElement(this) && !this.isTrigger()) {
             Physics.setElementQuaternion(this, { x, y, z, w });
         } else {
             Physics.updateCompoundMember(this);
