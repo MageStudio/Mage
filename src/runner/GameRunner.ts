@@ -107,7 +107,7 @@ export class GameRunner {
     resumeAudioIfSuspended(): void {
         if (this.audioSuspended) {
             this.audioSuspended = false;
-            Audio.context.resume();
+            Audio.resume();
         }
     }
 
@@ -125,7 +125,7 @@ export class GameRunner {
         Physics.pause();
         pauseAllTweens();
         if (options.audio !== false && Audio.hasContext()) {
-            Audio.context.suspend();
+            Audio.suspend();
             this.audioSuspended = true;
         }
         Input.setPaused(true);

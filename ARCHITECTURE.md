@@ -63,6 +63,13 @@ a single ES module.
   makes a new source). Graph: source, voice gain, (panner), the sound's `volumeNode`, master.
   Up to 8 copies per sound in `mode: "overlap"`; `play`, `pause`, `stop` and `setVolume` act on
   every copy. The sound's own volume (default 1, 0 to 1) lives in `Sound.volume`.
+  Before the player's first tap `Audio.isBlocked()` is true (context not running, not suspended by the
+  game's pause, no `navigator.userActivation.hasBeenActive`): a one-shot play is skipped silently and a
+  looping play is remembered in `Audio.pendingPlays` (one per sound; `stop`, `pause` and `dispose` forget
+  it). Capture-phase `window` listeners (`UNLOCK_EVENTS`, added once with the context) resume the context,
+  and remembered plays start when it runs (`flushPendingPlays`). `GameRunner` pauses audio through
+  `Audio.suspend()` / `Audio.resume()`, which keep `gameSuspended` so a tap doesn't undo the pause;
+  `Audio.dispose()` and `reset()` clear the remembered plays.
 - `src/fx/`: materials (water, ocean, mirror), scenery (sky, skybox), shaders, particles,
   post-processing.
 - `src/fx/particles/`: `Particles.ts` owns the effects (`PARTICLES` presets) and steps them once a frame

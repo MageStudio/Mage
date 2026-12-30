@@ -28,7 +28,8 @@ jest.mock("../../audio/Audio", () => ({
     __esModule: true,
     default: {
         hasContext: jest.fn(() => true),
-        context: { suspend: jest.fn(), resume: jest.fn() },
+        suspend: jest.fn(),
+        resume: jest.fn(),
     },
 }));
 jest.mock("../../core/input/Input", () => ({
@@ -170,17 +171,17 @@ describe("GameRunner pause/resume", () => {
     it("suspends and resumes the audio context", async () => {
         await startLevel(runner);
         runner.pause();
-        expect(Audio.context.suspend).toHaveBeenCalledTimes(1);
+        expect(Audio.suspend).toHaveBeenCalledTimes(1);
         runner.resume();
-        expect(Audio.context.resume).toHaveBeenCalledTimes(1);
+        expect(Audio.resume).toHaveBeenCalledTimes(1);
     });
 
     it("pause({ audio: false }) leaves audio alone", async () => {
         await startLevel(runner);
         runner.pause({ audio: false });
         runner.resume();
-        expect(Audio.context.suspend).not.toHaveBeenCalled();
-        expect(Audio.context.resume).not.toHaveBeenCalled();
+        expect(Audio.suspend).not.toHaveBeenCalled();
+        expect(Audio.resume).not.toHaveBeenCalled();
     });
 
     it("skips audio without a context", async () => {
@@ -188,8 +189,8 @@ describe("GameRunner pause/resume", () => {
         await startLevel(runner);
         runner.pause();
         runner.resume();
-        expect(Audio.context.suspend).not.toHaveBeenCalled();
-        expect(Audio.context.resume).not.toHaveBeenCalled();
+        expect(Audio.suspend).not.toHaveBeenCalled();
+        expect(Audio.resume).not.toHaveBeenCalled();
     });
 
     it("togglePause alternates", async () => {
@@ -226,7 +227,7 @@ describe("GameRunner pause/resume", () => {
         runner.register("/d", TestLevel);
         await runner.start("/d");
         expect(runner.isPaused()).toBe(false);
-        expect(Audio.context.resume).toHaveBeenCalledTimes(1);
+        expect(Audio.resume).toHaveBeenCalledTimes(1);
         expect(Input.setPaused).toHaveBeenLastCalledWith(false);
         expect(clearAllTweens).toHaveBeenCalled();
     });
@@ -235,7 +236,7 @@ describe("GameRunner pause/resume", () => {
         await startLevel(runner);
         runner.pause({ audio: false });
         runner.disposeCurrentLevel();
-        expect(Audio.context.resume).not.toHaveBeenCalled();
+        expect(Audio.resume).not.toHaveBeenCalled();
         expect(runner.isPaused()).toBe(false);
     });
 });

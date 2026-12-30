@@ -359,6 +359,7 @@ export default class Sound extends Entity {
 
     dispose(): void {
         this.disposing = true;
+        Audio.forgetPlay(this);
         this.stopAllNow();
         super.dispose();
         this.disconnect();
@@ -564,7 +565,7 @@ export default class Sound extends Entity {
      * Whether a play can start now. Warns once per sound when there is nothing to play, and
      * stays quiet in edit mode.
      */
-    private canPlay(loop: boolean): boolean {
+    private canPlay(loop: boolean, start: () => void): boolean {
         if (Audio.editMode || this.disposing || this.isDisposed()) return false;
         if (!Audio.context) return false;
 
@@ -583,9 +584,19 @@ export default class Sound extends Entity {
             return false;
         }
 
-        // Before the player taps, the browser keeps the context suspended. A one-shot asked
-        // for then is skipped; looping music is queued and starts at the first tap.
-        if (Audio.context.state === "suspended" && !loop) return false;
+        // While the game is paused nothing starts. A loop is remembered and starts on the resume;
+        // a one-shot is skipped, so a burst of them doesn't play when the game continues.
+        if (Audio.gameSuspended) {
+            if (loop) Audio.deferPlay(this, start);
+            return false;
+        }
+
+        // Before the player taps, the browser blocks sound. A one-shot asked for then is
+        // skipped; looping music is remembered and starts, once, at the first tap.
+        if (Audio.isBlocked()) {
+            if (loop) Audio.deferPlay(this, start);
+            return false;
+        }
 
         return true;
     }
@@ -632,10 +643,11 @@ export default class Sound extends Entity {
             return this.playWithOptions(first);
         }
 
+        const requested = first as number | undefined;
         const volume = clampVolume(first, this.volume);
         const fade = delay === undefined ? DEFAULT_AUDIO_NODE_RAMP_TIME : delay;
 
-        if (!this.canPlay(this.loop)) return this;
+        if (!this.canPlay(this.loop, () => this.play(requested, delay, ramp))) return this;
 
         if (this.isPaused()) {
             this.resumeVoices();
@@ -654,7 +666,7 @@ export default class Sound extends Entity {
         const pitch = normalizePitch(options.pitch);
         const volume = clampVolume(options.volume, this.volume);
 
-        if (!this.canPlay(loop)) return this;
+        if (!this.canPlay(loop, () => this.playWithOptions(options))) return this;
 
         if (this.isPaused()) {
             this.resumeVoices({
@@ -689,6 +701,8 @@ export default class Sound extends Entity {
 
     /** Pauses every copy. The next `play` goes on from the same points. */
     pause(): this {
+        Audio.forgetPlay(this);
+
         const now = this.now();
 
         this.voices
@@ -710,6 +724,8 @@ export default class Sound extends Entity {
 
     /** Stops every copy. The next `play` starts from 0. */
     stop(delay = VOICE_FADE_MS, ramp: string = AUDIO_RAMPS.LINEAR): this {
+        Audio.forgetPlay(this);
+
         if (this.voices.length === 0) return this;
 
         [...this.voices].forEach(voice => this.retireVoice(voice, delay, ramp));
