@@ -71,6 +71,7 @@ describe("entities/constants.js", () => {
             expect(subtypes.SYSTEM).toBeDefined();
             expect(subtypes.EXPLOSION).toBeDefined();
             expect(subtypes.FIRE).toBeDefined();
+            expect(subtypes.BURST).toBe("PARTICLE.SUBTYPE.BURST");
         });
     });
 
@@ -118,6 +119,7 @@ describe("entities/constants.js", () => {
             expect(FLAT_ENTITY_SUBTYPES).toContain(ENTITY_TYPES.MESH.SUBTYPES.BOX);
             expect(FLAT_ENTITY_SUBTYPES).toContain(ENTITY_TYPES.LIGHT.SUBTYPES.AMBIENT);
             expect(FLAT_ENTITY_SUBTYPES).toContain(ENTITY_TYPES.PARTICLE.SUBTYPES.FIRE);
+            expect(FLAT_ENTITY_SUBTYPES).toContain(ENTITY_TYPES.PARTICLE.SUBTYPES.BURST);
             expect(FLAT_ENTITY_SUBTYPES).toContain(ENTITY_TYPES.SCENERY.SUBTYPES.SKY);
         });
 

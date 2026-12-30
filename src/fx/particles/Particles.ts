@@ -4,6 +4,7 @@ import Fire from "./Fire";
 import Rain from "./Rain";
 import Snow from "./Snow";
 import Trail from "./Trail";
+import Burst from "./Burst";
 
 import Scene from "../../core/Scene";
 import Proton from "three.proton";
@@ -21,6 +22,7 @@ export const PARTICLES = {
     FIRE: "fire",
     SNOW: "snow",
     TRAIL: "trail",
+    BURST: "burst",
 };
 
 const { GROUP } = PARTICLE_EMITTER_TYPES;
@@ -40,6 +42,7 @@ export class Particles {
         this.map.set(PARTICLES.FIRE, Fire);
         this.map.set(PARTICLES.SNOW, Snow);
         this.map.set(PARTICLES.TRAIL, Trail);
+        this.map.set(PARTICLES.BURST, Burst);
 
         this.emitters = new Map();
         this.toDispose = [];
@@ -94,7 +97,13 @@ export class Particles {
             return;
         }
 
-        this.emitters.set(emitter.uuid(), emitter);
+        const key = emitter.uuid();
+        this.emitters.set(key, emitter);
+
+        // The uuid can change after this (the importer sets it), so forget by the key used here.
+        if (emitter instanceof Burst) {
+            emitter.onDispose(() => this.emitters.delete(key));
+        }
 
         if (emitter.getType() === GROUP) {
             emitter.forEach((singleEmitter: any) => {
@@ -148,7 +157,10 @@ export class Particles {
     };
 
     updateSingleEmitter(emitter: any, dt: number): void {
-        if (!emitter.isProtonEmitter()) {
+        if (emitter instanceof Burst) {
+            // Universe already calls `update` on every element; a burst moves only here.
+            emitter.step(dt);
+        } else if (!emitter.isProtonEmitter()) {
             emitter.update(dt);
         }
 
@@ -190,6 +202,10 @@ export class Particles {
             this.proton.destroy();
             this.proton = null;
         }
+
+        this.emitters.forEach(emitter => {
+            if (emitter instanceof Burst) emitter.release();
+        });
 
         this.emitters = new Map();
         this.toDispose = [];

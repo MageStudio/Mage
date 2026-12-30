@@ -111,6 +111,7 @@ import ProtonParticleEmitter from "./fx/particles/ProtonParticleEmitter";
 import ParticleEmitterGroup from "./fx/particles/ParticleEmitterGroup";
 
 import Fire from "./fx/particles/Fire";
+import Burst from "./fx/particles/Burst";
 import Explosion from "./fx/particles/Explosion";
 import Trail from "./fx/particles/Trail";
 import Rain from "./fx/particles/Rain";
@@ -171,6 +172,7 @@ export {
     ParticleEmitterGroup,
     Proton,
     Fire,
+    Burst,
     Explosion,
     Trail,
     Rain,
