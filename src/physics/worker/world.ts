@@ -4,6 +4,15 @@ import { handleElementUpdate } from "./elements";
 import { handleVehicleUpdate } from "./vehicles";
 import { handlePlayerUpdate } from "./player";
 
+import {
+    calculateTriggers,
+    disposeTrigger,
+    elementAdded,
+    terminateTriggers,
+    visitorDisposed,
+} from "./triggers";
+import type { DisposeReason } from "./triggers";
+
 import dispatcher from "./lib/dispatcher";
 import { PHYSICS_EVENTS } from "../messages";
 
@@ -262,6 +271,7 @@ export class World {
         });
 
         this.calculateCollisions();
+        this.calculateTriggers();
         this.removeDeletedElements();
 
         dispatcher.sendPhysicsUpdate(dt);
@@ -341,8 +351,19 @@ export class World {
         }
     };
 
+    // Enter and leave messages for trigger areas. Triggers live outside the
+    // dynamics world, so this is separate from calculateCollisions and does
+    // nothing (no contact test) while there is no trigger.
+    calculateTriggers = () => {
+        calculateTriggers(this);
+    };
+
     addElement = data => {
         this.elements[data.uuid] = data;
+        elementAdded(
+            data.uuid,
+            (data.childMap || []).map(child => child.uuid),
+        );
     };
 
     updateBodyState = ({ uuid, state }) => {
@@ -357,15 +378,27 @@ export class World {
     // Remove an element from the simulation and free its Ammo objects. The record
     // is deleted up front so the next simulate() tick can never touch freed memory,
     // and a repeated dispose of the same uuid finds nothing and is a no-op.
-    disposeBody({ uuid }) {
+    // `reason`: "destroy" (default), "disable" or "rebuild"; it decides which trigger
+    // leave messages follow (see triggers.ts).
+    disposeBody({ uuid, reason = "destroy" }: { uuid: string; reason?: DisposeReason }) {
+        if (disposeTrigger(uuid, reason)) {
+            dispatcher.sendElementDisposed({ uuid });
+            return;
+        }
+
         const element = this.getElement(uuid);
 
         if (!element) {
+            // A compound child that was inside a trigger has no body of its own:
+            // its leave is the whole job.
+            if (visitorDisposed([uuid], reason)) return;
+
             console.warn("[Physics Worker] disposeBody: element not found for uuid:", uuid);
             return;
         }
 
         delete this.elements[uuid];
+        visitorDisposed([uuid, ...(element.childMap || []).map(child => child.uuid)], reason);
 
         if (element.type === TYPES.VEHICLE) {
             this.dynamicsWorld.removeAction(element.vehicle);
@@ -397,6 +430,7 @@ export class World {
     }
 
     terminate = () => {
+        terminateTriggers();
         Ammo.destroy(this.dynamicsWorld);
         Ammo.destroy(this.solver);
         Ammo.destroy(this.dispatcher);

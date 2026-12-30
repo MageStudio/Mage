@@ -13,6 +13,7 @@ import {
     setChildTransform,
     resetElement,
 } from "./elements";
+import { addTrigger, setTriggerTransform } from "./triggers";
 import { createExplosion } from "./effects";
 import { addPlayer } from "./player";
 
@@ -38,6 +39,12 @@ const handleLoadEvent = options => Ammo => {
                 break;
             case PHYSICS_EVENTS.ADD.COMPOUND:
                 addCompound(data);
+                break;
+            case PHYSICS_EVENTS.ADD.TRIGGER:
+                addTrigger(data);
+                break;
+            case PHYSICS_EVENTS.ELEMENT.SET.TRIGGER_TRANSFORM:
+                setTriggerTransform(data);
                 break;
             case PHYSICS_EVENTS.ADD.VEHICLE:
                 addVehicle(data);

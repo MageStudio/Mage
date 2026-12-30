@@ -53,6 +53,17 @@ describe("physics/messages.js", () => {
         });
     });
 
+    describe("trigger events", () => {
+        test("have the exact names the editor sends and listens for", () => {
+            expect(PHYSICS_EVENTS.ADD.TRIGGER).toBe("physics:add:trigger");
+            expect(PHYSICS_EVENTS.ELEMENT.SET.TRIGGER_TRANSFORM).toBe(
+                "physics:element:set:trigger_transform",
+            );
+            expect(PHYSICS_EVENTS.ELEMENT.TRIGGER.ENTER).toBe("physics:element:trigger:enter");
+            expect(PHYSICS_EVENTS.ELEMENT.TRIGGER.LEAVE).toBe("physics:element:trigger:leave");
+        });
+    });
+
     describe("VEHICLE events", () => {
         test("has SET sub-events", () => {
             expect(PHYSICS_EVENTS.VEHICLE.SET.POSITION).toBeDefined();

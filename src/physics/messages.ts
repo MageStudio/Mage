@@ -17,6 +17,7 @@ export const PHYSICS_EVENTS = {
         PLAYER: "physics:add:player",
         SPHERE: "physics:add:sphere",
         COMPOUND: "physics:add:compound",
+        TRIGGER: "physics:add:trigger",
     },
 
     ELEMENT: {
@@ -30,6 +31,12 @@ export const PHYSICS_EVENTS = {
             QUATERNION: "physics:element:set:quaternion",
             CHILD_TRANSFORM: "physics:element:set:child_transform",
             LINEAR_VELOCITY: "physics:element:set:linear_velocity",
+            TRIGGER_TRANSFORM: "physics:element:set:trigger_transform",
+        },
+
+        TRIGGER: {
+            ENTER: "physics:element:trigger:enter",
+            LEAVE: "physics:element:trigger:leave",
         },
 
         RESET: "physics:element:reset",
