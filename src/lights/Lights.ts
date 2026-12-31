@@ -8,13 +8,27 @@ export const SUNLIGHT = "sunlight";
 export const SPOTLIGHT = "spotlight";
 export const HEMISPHERELIGHT = "hemisphere";
 
+export type ShadowFocusGetter = () => { x: number; y: number; z: number } | null | undefined;
+
 export class Lights {
     declare lights: Light[];
+    declare shadowFocus: ShadowFocusGetter | null;
     declare csm: CascadeShadowMaps | undefined;
 
     constructor() {
         this.lights = [];
         this.csm = undefined;
+        this.shadowFocus = null;
+    }
+
+    // The point a camera-following sun centres its square on, instead of the point in front of
+    // the camera. Never saved. null puts the default back.
+    setShadowFocus(getter: ShadowFocusGetter | null): void {
+        this.shadowFocus = typeof getter === "function" ? getter : null;
+    }
+
+    getShadowFocus(): ShadowFocusGetter | null {
+        return this.shadowFocus;
     }
 
     getLights(): Light[] {
@@ -37,6 +51,7 @@ export class Lights {
 
     dispose(): void {
         this.lights = [];
+        this.shadowFocus = null;
         if (this.csm) {
             this.csm.dispose();
             this.csm = undefined;

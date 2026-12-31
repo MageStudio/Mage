@@ -7,8 +7,27 @@ import {
     DirectionalLight as THREEDirectionalLight,
     DirectionalLightHelper,
     CameraHelper,
+    Matrix4,
+    Vector3,
 } from "three";
 import Scene from "../core/Scene";
+import Universe from "../core/universe";
+import Lights from "./Lights";
+import { SHADOW_TYPES } from "./constants";
+import { mapShadowTypeToShadowMap } from "./utils";
+import {
+    SHADOW_FOLLOW,
+    getCameraShadowCenter,
+    getShadowBasis,
+    getShadowNormalBias,
+    getShadowRadius,
+    isVec3,
+    normalizeShadowArea,
+    normalizeShadowMode,
+    normalizeShadowSoftness,
+    snapToShadowPixels,
+} from "./sunShadow";
+import type { ShadowFollowMode, Vec3 } from "./sunShadow";
 import { ENTITY_TYPES } from "../entities/constants";
 import { generateRandomName } from "../lib/uuid";
 import { ORIGIN } from "../lib/constants";
@@ -30,6 +49,15 @@ export interface SunLightOptions extends LightOptions {
     mapSize?: number;
     bias?: number;
     fov?: number;
+    shadowFollow?: ShadowFollowSetting | string;
+    shadowArea?: number;
+    shadowSoftness?: number;
+}
+
+// Saved form of the follow setting: the mode, and the followed entity's uuid for "entity".
+export interface ShadowFollowSetting {
+    mode: ShadowFollowMode;
+    target?: string | null;
 }
 
 export interface SetSunLightOptions {
@@ -43,6 +71,9 @@ export interface SunLightData extends LightOptions {
     bias?: number;
     mapSize?: number;
     shadowCamera?: { near?: number; far?: number; fov?: number };
+    shadowFollow?: ShadowFollowSetting | string;
+    shadowArea?: number;
+    shadowSoftness?: number;
 }
 
 export default class SunLight extends Light {
@@ -54,6 +85,12 @@ export default class SunLight extends Light {
     declare mapSize: number;
     declare bias: number;
     declare fov: number;
+    // Unset (undefined) means an existing sun: three's own shadow square, nothing saved.
+    declare shadowFollowMode: ShadowFollowMode | undefined;
+    declare shadowFollowTarget: string | null;
+    declare shadowArea: number | undefined;
+    declare shadowSoftness: number | undefined;
+    declare lastShadowCenter: Vec3 | null;
 
     constructor(options: SunLightOptions = {}) {
         const {
@@ -64,6 +101,11 @@ export default class SunLight extends Light {
 
         super({ color, intensity, name });
         this.options = options;
+        this.shadowFollowMode = undefined;
+        this.shadowFollowTarget = null;
+        this.shadowArea = undefined;
+        this.shadowSoftness = undefined;
+        this.lastShadowCenter = null;
         this.target = ORIGIN;
 
         this.setLight({ color, intensity });
@@ -113,23 +155,240 @@ export default class SunLight extends Light {
             this.setBias(bias);
             this.setShadowCameraFov(fov);
         }
+
+        this.applyShadowOptions();
+    }
+
+    // The new shadow settings do not depend on Config: they only touch the shadow object.
+    applyShadowOptions(): void {
+        const { shadowFollow, shadowArea, shadowSoftness } = this.options;
+
+        if (shadowArea !== undefined) this.setShadowArea(shadowArea);
+        if (shadowSoftness !== undefined) this.setShadowSoftness(shadowSoftness);
+        if (shadowFollow !== undefined) {
+            const { mode, target } =
+                typeof shadowFollow === "string"
+                    ? { mode: shadowFollow, target: null }
+                    : shadowFollow;
+            this.setShadowFollow(mode, target);
+        }
     }
 
     setShadowCameraNearFar = (near = DEFAULT_NEAR, far = DEFAULT_FAR): void => {
         this.near = near;
         this.far = far;
 
-        const d = this.far / 2;
-
-        this.getBody().shadow.camera.left = -d;
-        this.getBody().shadow.camera.right = d;
-        this.getBody().shadow.camera.top = d;
-        this.getBody().shadow.camera.bottom = -d;
-
         this.getBody().shadow.camera.near = near;
         this.getBody().shadow.camera.far = far;
-        this.getBody().shadow.camera.updateProjectionMatrix();
+        this.updateShadowSquare();
     };
+
+    // Half-size of the square: the saved area, else far / 2 as it always was.
+    getShadowHalfSize(): number {
+        return (this.shadowArea ?? this.far) / 2;
+    }
+
+    updateShadowSquare(): void {
+        const d = this.getShadowHalfSize();
+        const camera = this.getBody().shadow.camera;
+
+        camera.left = -d;
+        camera.right = d;
+        camera.top = d;
+        camera.bottom = -d;
+        camera.updateProjectionMatrix();
+        this.updateShadowNormalBias();
+    }
+
+    // Near and far change; the visible square stays as it was, saved or not.
+    setShadowRange(near = DEFAULT_NEAR, far = DEFAULT_FAR): void {
+        if (this.shadowArea === undefined) {
+            this.shadowArea = this.getShadowHalfSize() * 2;
+        }
+        this.setShadowCameraNearFar(near, far);
+    }
+
+    setShadowArea(area: number): void {
+        const valid = normalizeShadowArea(area);
+        if (valid === undefined) return;
+
+        this.shadowArea = valid;
+        this.updateShadowSquare();
+    }
+
+    getShadowArea(): number | undefined {
+        return this.shadowArea;
+    }
+
+    setShadowSoftness(softness: number): void {
+        const valid = normalizeShadowSoftness(softness);
+        if (valid === undefined) return;
+
+        this.shadowSoftness = valid;
+        this.getBody().shadow.radius = getShadowRadius(valid);
+        this.updateShadowNormalBias();
+
+        // Only the hard type blurs by radius. setShadowType also turns shadows on.
+        const hard = mapShadowTypeToShadowMap(SHADOW_TYPES.HARD);
+        if (Config.lights().shadows && Scene.renderer && Scene.shadowType !== hard) {
+            Scene.setShadowType(SHADOW_TYPES.HARD);
+            Scene.updateChildren();
+        }
+    }
+
+    getShadowSoftness(): number | undefined {
+        return this.shadowSoftness;
+    }
+
+    // Only a sun with a saved area gets the bias; the others stay as they were.
+    updateShadowNormalBias(): void {
+        if (this.shadowArea === undefined) return;
+
+        const { shadow } = this.getBody();
+        shadow.normalBias = getShadowNormalBias(this.shadowArea, shadow.mapSize.x, shadow.radius);
+    }
+
+    setShadowFollow(mode: unknown, target?: Element | string | null): void {
+        const next = normalizeShadowMode(mode);
+        const uuid = typeof target === "string" ? target : (target?.uuid?.() ?? null);
+
+        this.shadowFollowMode = next;
+        this.shadowFollowTarget = next === SHADOW_FOLLOW.ENTITY ? uuid : null;
+        this.lastShadowCenter = null;
+        this.installShadowFollow();
+    }
+
+    getShadowFollow(): ShadowFollowSetting | undefined {
+        if (this.shadowFollowMode === undefined) return undefined;
+
+        return { mode: this.shadowFollowMode, target: this.shadowFollowTarget };
+    }
+
+    resetShadowFollow(): void {
+        this.setShadowFollow(SHADOW_FOLLOW.NONE);
+    }
+
+    // The square is only worked out when three asks for it, which it does for lights that cast.
+    installShadowFollow(): void {
+        const shadow = this.getBody().shadow;
+        const following =
+            this.shadowFollowMode === SHADOW_FOLLOW.CAMERA ||
+            this.shadowFollowMode === SHADOW_FOLLOW.ENTITY;
+
+        if (following) {
+            shadow.updateMatrices = (light: any) => this.updateShadowMatrices(light);
+        } else {
+            delete shadow.updateMatrices;
+        }
+    }
+
+    // The point the square is centred on, or null for the plain square at the light.
+    getShadowCenter(): Vec3 | null {
+        if (this.shadowFollowMode === SHADOW_FOLLOW.ENTITY) {
+            const entity = this.shadowFollowTarget && Universe.getByUUID(this.shadowFollowTarget);
+
+            if (entity && entity.hasBody()) {
+                const { x, y, z } = entity.getBody().getWorldPosition(new Vector3());
+                this.lastShadowCenter = { x, y, z };
+            }
+            return this.lastShadowCenter;
+        }
+
+        if (this.shadowFollowMode === SHADOW_FOLLOW.CAMERA) {
+            const focus = Lights.getShadowFocus();
+            const point = focus && focus();
+            if (isVec3(point)) return { x: point.x, y: point.y, z: point.z };
+
+            const camera = Scene.getCamera();
+            if (!camera || !camera.hasBody()) return null;
+
+            const body = camera.getBody();
+            const position = new Vector3();
+            if (camera.unshakenPosition) {
+                // The body is displaced while it draws; the sun follows the unshaken path.
+                body.parent?.updateWorldMatrix(true, false);
+                position.copy(camera.unshakenPosition);
+                if (body.parent) position.applyMatrix4(body.parent.matrixWorld);
+            } else {
+                body.getWorldPosition(position);
+            }
+
+            return getCameraShadowCenter(
+                position,
+                body.getWorldDirection(new Vector3()),
+                this.getShadowHalfSize() * 2,
+            );
+        }
+
+        return null;
+    }
+
+    // Same steps as three's LightShadow.updateMatrices, with the square moved to the centre
+    // and the orientation worked out from the unshifted light-to-target direction.
+    updateShadowMatrices(light: any): void {
+        const shadow: any = this.getBody().shadow;
+        const center = this.getShadowCenter();
+
+        if (!center) {
+            // three's own: the prototype's method, not this instance override
+            Object.getPrototypeOf(shadow).updateMatrices.call(shadow, light);
+            return;
+        }
+
+        const shadowCamera = shadow.camera;
+        const lightPosition = new Vector3().setFromMatrixPosition(light.matrixWorld);
+        const targetPosition = new Vector3().setFromMatrixPosition(light.target.matrixWorld);
+        const basis = getShadowBasis({
+            x: lightPosition.x - targetPosition.x,
+            y: lightPosition.y - targetPosition.y,
+            z: lightPosition.z - targetPosition.z,
+        });
+
+        const pixel = (this.getShadowHalfSize() * 2) / shadow.mapSize.x;
+        const snapped = snapToShadowPixels(center, basis, pixel);
+        const reach = shadowCamera.far / 2;
+
+        shadowCamera.position.set(
+            snapped.x + basis.back.x * reach,
+            snapped.y + basis.back.y * reach,
+            snapped.z + basis.back.z * reach,
+        );
+        shadowCamera.quaternion.setFromRotationMatrix(
+            new Matrix4().makeBasis(
+                new Vector3(basis.right.x, basis.right.y, basis.right.z),
+                new Vector3(basis.up.x, basis.up.y, basis.up.z),
+                new Vector3(basis.back.x, basis.back.y, basis.back.z),
+            ),
+        );
+        shadowCamera.updateMatrixWorld();
+
+        const projScreen = new Matrix4().multiplyMatrices(
+            shadowCamera.projectionMatrix,
+            shadowCamera.matrixWorldInverse,
+        );
+        shadow.getFrustum().setFromProjectionMatrix(projScreen);
+
+        shadow.matrix.set(
+            0.5,
+            0.0,
+            0.0,
+            0.5,
+            0.0,
+            0.5,
+            0.0,
+            0.5,
+            0.0,
+            0.0,
+            0.5,
+            0.5,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+        );
+        shadow.matrix.multiply(shadowCamera.projectionMatrix);
+        shadow.matrix.multiply(shadowCamera.matrixWorldInverse);
+    }
 
     getShadowCameraNearFar(): { near: number; far: number } {
         return {
@@ -151,8 +410,22 @@ export default class SunLight extends Light {
     setMapSize(mapSize = DEFAULT_MAP_SIZE): void {
         this.mapSize = mapSize;
 
-        this.getBody().shadow.mapSize.height = mapSize;
-        this.getBody().shadow.mapSize.width = mapSize;
+        const shadow: any = this.getBody().shadow;
+        const changed = shadow.mapSize.x !== mapSize || shadow.mapSize.y !== mapSize;
+
+        shadow.mapSize.height = mapSize;
+        shadow.mapSize.width = mapSize;
+
+        // three keeps drawing into the old map, so drop it: it makes a new one at the new size.
+        if (changed && shadow.map) {
+            shadow.map.dispose();
+            shadow.map = null;
+        }
+        if (changed && shadow.mapPass) {
+            shadow.mapPass.dispose();
+            shadow.mapPass = null;
+        }
+        this.updateShadowNormalBias();
     }
 
     getMapSize(): number {
@@ -238,6 +511,8 @@ export default class SunLight extends Light {
     }
 
     toJSON(parseJSON = false) {
+        const shadowFollow = this.getShadowFollow();
+
         return {
             ...super.toJSON(parseJSON),
             target: parseJSON ? this.getTarget().toJSON(parseJSON) : this.getTarget(),
@@ -247,12 +522,39 @@ export default class SunLight extends Light {
                 ...this.getShadowCameraNearFar(),
                 fov: this.getShadowCameraFov(),
             },
+            ...(shadowFollow !== undefined && { shadowFollow }),
+            ...(this.shadowArea !== undefined && { shadowArea: this.shadowArea }),
+            ...(this.shadowSoftness !== undefined && { shadowSoftness: this.shadowSoftness }),
         };
     }
 
     static create(data: SunLightData = {}): SunLight {
-        const { color, intensity, name, position, bias, mapSize, shadowCamera } = data;
+        const {
+            color,
+            intensity,
+            name,
+            position,
+            bias,
+            mapSize,
+            shadowCamera,
+            shadowFollow,
+            shadowArea,
+            shadowSoftness,
+        } = data;
         const { near, far, fov } = shadowCamera || {};
-        return new SunLight({ color, intensity, name, position, near, far, mapSize, bias, fov });
+        return new SunLight({
+            color,
+            intensity,
+            name,
+            position,
+            near,
+            far,
+            mapSize,
+            bias,
+            fov,
+            shadowFollow,
+            shadowArea,
+            shadowSoftness,
+        });
     }
 }
