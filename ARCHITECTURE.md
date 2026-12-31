@@ -53,6 +53,14 @@ a single ES module.
   ignores it. `device.ts` holds it, and `UI.isTouchDevice()` is `matchMedia("(pointer: coarse)")`
   read on demand. `UI.clear()` drops held
   state without calling `release` handlers.
+- `src/ui/hud/fonts.ts`: the public `Fonts` singleton. `Router.start` calls `Fonts.start()` right after
+  `Config.setConfig`; it loads every `config.fonts` entry (`{ "<Name>": { path } }`, project-wide, resolved
+  against `MAGE_ASSETS_BASE_URL`) as a `FontFace` (weight `1 1000`) and adds it to `document.fonts` only
+  if `load()` succeeds within 3000 ms. A failure is a `console.warn`, never a rejection.
+  `Router.startLevel` waits for `Assets.load` and `Fonts.whenReady()` before `GameRunner.start`, so no
+  HUD element or label exists before the fonts settle. `ui.hud.font` (a ready CSS value) is set by
+  `loadHUD` as a class and the `--mage-hud-font` variable on the `.mage-hud` root; `styles.ts` applies it
+  to the root, `button`, `input` and `.mage-label`, and inline `font-family` still wins.
 - `src/scripts/`: `BaseScript.ts`, `StaticScript.ts`, `Scripts.ts` and `src/scripts/builtin/`.
 - `src/lights/`, `src/materials/`, `src/models/`, `src/images/`, `src/audio/`, `src/video/`,
   `src/loaders/`, `src/controls/`: asset managers and feature modules.

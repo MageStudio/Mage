@@ -3,13 +3,15 @@ import { HudElement, isValidType } from "./HudElement";
 import type { HudDefinition } from "./HudElement";
 import { isValidAnchor } from "./anchors";
 import { isTouchDevice } from "./device";
-import { HUD_CLASS, injectStyles } from "./styles";
+import { HUD_CLASS, HUD_FONT_CLASS, HUD_FONT_VARIABLE, injectStyles } from "./styles";
 import { LabelHandle, LABELS_CLASS, updateLabel, getContainerSize } from "./labels";
 import type { LabelDefinition } from "./labels";
 
 export { HudElement };
 
 export interface HudConfig {
+    // Ready CSS font-family value, e.g. `"Fredoka", sans-serif`, applied as is.
+    font?: string;
     elements?: HudDefinition[];
 }
 
@@ -19,6 +21,7 @@ class HudUI {
     declare editMode: boolean;
     declare labels: Map<any, LabelHandle>;
     declare labelsLayer: HTMLElement | null;
+    declare font: string | null;
 
     constructor() {
         this.root = null;
@@ -26,6 +29,7 @@ class HudUI {
         this.editMode = false;
         this.labels = new Map();
         this.labelsLayer = null;
+        this.font = null;
     }
 
     getLabelsLayer(): HTMLElement {
@@ -77,14 +81,36 @@ class HudUI {
             container.appendChild(root);
 
             this.root = root;
+            this.applyFont();
             this.elements.forEach(handle => root.appendChild(handle.element));
         }
 
         return this.root;
     }
 
+    // Only touches the root when it exists: it is created lazily and a missing font adds nothing.
+    applyFont(): void {
+        if (!this.root) {
+            return;
+        }
+
+        if (this.font) {
+            this.root.classList.add(HUD_FONT_CLASS);
+            this.root.style.setProperty(HUD_FONT_VARIABLE, this.font);
+        } else {
+            this.root.classList.remove(HUD_FONT_CLASS);
+            this.root.style.removeProperty(HUD_FONT_VARIABLE);
+        }
+    }
+
+    setFont(font?: string | null): void {
+        this.font = typeof font === "string" && font.trim() ? font : null;
+        this.applyFont();
+    }
+
     loadHUD(hud?: HudConfig | null): void {
         this.clear();
+        this.setFont(hud && hud.font);
 
         const elements = (hud && hud.elements) || [];
         elements.forEach(definition => this.create(definition));
@@ -137,6 +163,7 @@ class HudUI {
         // Level end: drop held state and listeners without calling release handlers.
         this.elements.forEach(handle => handle.dispose({ release: false }));
         this.elements.clear();
+        this.setFont(null);
     }
 
     setEditMode(editMode: boolean): void {

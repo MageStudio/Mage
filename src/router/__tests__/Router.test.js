@@ -114,3 +114,83 @@ describe("Router loading screen", () => {
         expect(UI.isLoadingScreenVisible()).toBe(false);
     });
 });
+
+describe("Router fonts", () => {
+    const GameRunner = require("../../runner/GameRunner");
+    const Assets = require("../../core/Assets").default;
+    const Fonts = require("../../ui/hud/fonts").default;
+    const Config = require("../../core/config").default;
+    const Features = require("../../lib/features").default;
+    const UI = require("../../ui");
+
+    const defer = () => {
+        let resolve;
+        const promise = new Promise(r => (resolve = r));
+        return { promise, resolve };
+    };
+    const ticks = async () => {
+        for (let i = 0; i < 10; i++) await Promise.resolve();
+    };
+
+    beforeEach(() => {
+        getLocationHash.mockReset();
+        getLocationHash.mockReturnValue("#/home");
+        RouterInstance.routes = ["/home"];
+        GameRunner.start = jest.fn(() => Promise.resolve({}));
+        jest.spyOn(Assets, "setCurrentLevel").mockImplementation(() => {});
+        jest.spyOn(Assets, "setAssets").mockImplementation(() => {});
+        jest.spyOn(Features, "setUpPolyfills").mockImplementation(() => {});
+        jest.spyOn(Features, "checkSupportedFeatures").mockResolvedValue();
+        jest.spyOn(UI, "mount").mockImplementation(() => {});
+        if (UI.isLoadingScreenVisible()) UI.removeLoadingScreen();
+    });
+
+    afterEach(() => jest.restoreAllMocks());
+
+    test("GameRunner.start waits for both the assets and the fonts", async () => {
+        const assets = defer();
+        const fonts = defer();
+        jest.spyOn(Assets, "load").mockReturnValue(assets.promise);
+        jest.spyOn(Fonts, "whenReady").mockReturnValue(fonts.promise);
+
+        const pending = RouterInstance.startLevel();
+
+        assets.resolve();
+        await ticks();
+        expect(GameRunner.start).not.toHaveBeenCalled();
+
+        fonts.resolve();
+        await pending;
+        expect(GameRunner.start).toHaveBeenCalledTimes(1);
+    });
+
+    test("GameRunner.start waits for the assets when the fonts are already ready", async () => {
+        const assets = defer();
+        jest.spyOn(Assets, "load").mockReturnValue(assets.promise);
+        jest.spyOn(Fonts, "whenReady").mockResolvedValue();
+
+        const pending = RouterInstance.startLevel();
+        await ticks();
+        expect(GameRunner.start).not.toHaveBeenCalled();
+
+        assets.resolve();
+        await pending;
+        expect(GameRunner.start).toHaveBeenCalledTimes(1);
+    });
+
+    test("start begins loading the fonts synchronously, after the config is set", () => {
+        const order = [];
+        jest.spyOn(Config, "setConfig").mockImplementation(() => order.push("config"));
+        jest.spyOn(Config, "setContainer").mockImplementation(() => {});
+        jest.spyOn(RouterInstance, "setGlobalWindowEventsListeners").mockImplementation(() => {});
+        jest.spyOn(Fonts, "start").mockImplementation(() => order.push("fonts"));
+        jest.spyOn(Assets, "load").mockImplementation(() => {
+            order.push("assets");
+            return new Promise(() => {});
+        });
+
+        RouterInstance.start({});
+
+        expect(order.slice(0, 2)).toEqual(["config", "fonts"]);
+    });
+});

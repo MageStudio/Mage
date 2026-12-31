@@ -3,6 +3,7 @@ import Assets from "../core/Assets";
 import Features from "../lib/features";
 import Config from "../core/config";
 import State from "../state";
+import Fonts from "../ui/hud/fonts";
 
 import { toQueryString, parseQuery } from "../lib/query";
 import { FEATURE_NOT_SUPPORTED } from "../lib/messages";
@@ -117,7 +118,8 @@ class Router {
         if (this.isValidRoute(hash)) {
             this.setCurrentLevel(hash);
 
-            return Assets.load(hash)
+            // No HUD element or label may exist before the fonts have settled (or timed out).
+            return Promise.all([Assets.load(hash), Fonts.whenReady()])
                 .then(() => GameRunner.start(hash, query))
                 .then(level => {
                     UI.removeLoadingScreen();
@@ -151,6 +153,8 @@ class Router {
         this.setGlobalWindowEventsListeners();
 
         Config.setConfig(config);
+        // Starts right away, in parallel with the assets; whenReady() is awaited in startLevel.
+        Fonts.start();
         Config.setContainer(selector);
 
         UI.requestLoadingScreen();

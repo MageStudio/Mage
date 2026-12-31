@@ -75,7 +75,14 @@ export interface LevelDataEntry {
 }
 
 // The settings shared by every level; each level may override any of them.
+export interface FontConfig {
+    // Relative to MAGE_ASSETS_BASE_URL, e.g. "fonts/Fredoka.woff2".
+    path: string;
+}
+
 export interface CommonConfig {
+    // Project-wide custom fonts by family name, loaded before the first level starts.
+    fonts?: Record<string, FontConfig>;
     state?: StateConfig;
     tests?: any[];
     scripts?: Record<string, any>;
