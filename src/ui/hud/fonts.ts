@@ -17,14 +17,21 @@ const isAbsoluteURL = (path: string): boolean => {
     }
 };
 
+// Characters that would end the quoted url("...") or cut the URL short.
+const UNSAFE_IN_URL = /[\s"'\\#]/g;
+
 const encodePath = (path: string): string => path.split("/").map(encodeURIComponent).join("/");
 
 // Same rules as the image loader: absolute and root-relative paths are used as they are,
 // the rest sits under MAGE_ASSETS_BASE_URL. File names can hold spaces, "#" or quotes, so each
 // segment of a relative path is encoded.
 export const resolveFontPath = (path: string): string => {
+    // Already a URL: keep it, only escaping what would break the quoted url("...") or cut the URL.
     if (isAbsoluteURL(path) || path.startsWith("/")) {
-        return path;
+        return path.replace(
+            UNSAFE_IN_URL,
+            char => `%${char.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`,
+        );
     }
 
     const baseUrl = env.MAGE_ASSETS_BASE_URL;
@@ -69,8 +76,10 @@ class FontsManager {
     private loadFont(name: string, definition?: FontDefinition): Promise<void> {
         return new Promise<void>(resolve => {
             let expired = false;
+            let warned = false;
             const timer = setTimeout(() => {
                 expired = true;
+                warned = true;
                 console.warn(`[Mage] Font "${name}" did not load in time, using the default font.`);
                 resolve();
             }, FONT_LOAD_LIMIT_MS);
@@ -96,7 +105,9 @@ class FontsManager {
                         done();
                     },
                     e => {
-                        console.warn(`[Mage] Font "${name}" failed to load, skipping it.`, e);
+                        if (!warned) {
+                            console.warn(`[Mage] Font "${name}" failed to load, skipping it.`, e);
+                        }
                         done();
                     },
                 );

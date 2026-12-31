@@ -147,7 +147,7 @@ describe("Router fonts", () => {
 
     afterEach(() => jest.restoreAllMocks());
 
-    test("GameRunner.start waits for both the assets and the fonts", async () => {
+    test("S4: GameRunner.start waits for both the assets and the fonts", async () => {
         const assets = defer();
         const fonts = defer();
         jest.spyOn(Assets, "load").mockReturnValue(assets.promise);
@@ -164,7 +164,7 @@ describe("Router fonts", () => {
         expect(GameRunner.start).toHaveBeenCalledTimes(1);
     });
 
-    test("GameRunner.start waits for the assets when the fonts are already ready", async () => {
+    test("S4: GameRunner.start waits for the assets when the fonts are already ready", async () => {
         const assets = defer();
         jest.spyOn(Assets, "load").mockReturnValue(assets.promise);
         jest.spyOn(Fonts, "whenReady").mockResolvedValue();
@@ -178,7 +178,7 @@ describe("Router fonts", () => {
         expect(GameRunner.start).toHaveBeenCalledTimes(1);
     });
 
-    test("start begins loading the fonts synchronously, after the config is set", () => {
+    test("S5: start begins loading the fonts synchronously, after the config is set", () => {
         const order = [];
         jest.spyOn(Config, "setConfig").mockImplementation(() => order.push("config"));
         jest.spyOn(Config, "setContainer").mockImplementation(() => {});

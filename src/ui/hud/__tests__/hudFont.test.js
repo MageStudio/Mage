@@ -16,7 +16,7 @@ beforeEach(() => {
     document.head.innerHTML = "";
 });
 
-describe("level font", () => {
+describe("S6: level font", () => {
     it("puts the font class and variable on the root, as given", () => {
         UI.loadHUD({ font: FONT, elements: [{ name: "a", type: "button", anchor: "center" }] });
 
@@ -98,7 +98,7 @@ describe("level font", () => {
     });
 });
 
-describe("without a font", () => {
+describe("S10: without a font", () => {
     it("adds no class or inline font to the root", () => {
         UI.loadHUD({ elements: [{ name: "a", type: "button", anchor: "center" }] });
 
