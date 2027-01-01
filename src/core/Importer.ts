@@ -450,6 +450,24 @@ export class Importer {
             light.setMapSize(lightData.mapSize);
         }
 
+        // sun shadow square: saved fields only, so a sun without them stays as it was
+        if (lightData.shadowArea !== undefined && light.setShadowArea) {
+            light.setShadowArea(lightData.shadowArea);
+        }
+
+        if (lightData.shadowSoftness !== undefined && light.setShadowSoftness) {
+            light.setShadowSoftness(lightData.shadowSoftness);
+        }
+
+        if (lightData.shadowFollow !== undefined && light.setShadowFollow) {
+            const { shadowFollow } = lightData;
+            const { mode, target } =
+                typeof shadowFollow === "string"
+                    ? { mode: shadowFollow, target: null }
+                    : shadowFollow;
+            light.setShadowFollow(mode, target);
+        }
+
         // setting target for directional/sun lights
         if (lightData.target !== undefined) {
             const targetElement = new Element({ body: new Object3D() });

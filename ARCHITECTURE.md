@@ -64,6 +64,16 @@ a single ES module.
 - `src/scripts/`: `BaseScript.ts`, `StaticScript.ts`, `Scripts.ts` and `src/scripts/builtin/`.
 - `src/lights/`, `src/materials/`, `src/models/`, `src/images/`, `src/audio/`, `src/video/`,
   `src/loaders/`, `src/controls/`: asset managers and feature modules.
+- `src/lights/SunLight.ts` and `src/lights/sunShadow.ts`: the sun's shadow square. `sunShadow.ts` is
+  three-free maths (normalisers, the shadow camera basis from the light-to-target direction, snapping to
+  whole shadow pixels, the camera centre half an area ahead). A sun can save `shadowFollow`
+  (`{ mode: "none" | "camera" | "entity", target }`, the entity by uuid), `shadowArea` (width of the
+  square in world units) and `shadowSoftness` (0 to 1, radius = softness * 4). Missing fields mean an
+  existing sun: `toJSON` leaves the keys out, the frustum stays `far / 2` and three's own
+  `updateMatrices` runs. Only a followed sun gets an instance `shadow.updateMatrices` override, so the
+  square is worked out when three draws the shadow map and never moves the light, its target or its
+  intensity. `Lights.setShadowFocus(getter | null)` (never saved, cleared by `Lights.dispose()`)
+  replaces the camera-mode centre.
 - `src/audio/`: `Audio.ts` owns the AudioContext, the master gain (default 1), the buffer map and
   `setEditMode` (no sound starts while on). `sound.ts` (with `ambientSound.ts` and
   `directionalSound.ts`) plays through "voices": one source node and gain per playing copy
