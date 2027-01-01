@@ -6,7 +6,10 @@ import Element from "../entities/Element";
 import {
     DirectionalLight as THREEDirectionalLight,
     DirectionalLightHelper,
-    CameraHelper,
+    BufferAttribute,
+    BufferGeometry,
+    LineBasicMaterial,
+    LineLoop,
     Matrix4,
     Vector3,
 } from "three";
@@ -19,6 +22,8 @@ import {
     SHADOW_FOLLOW,
     getCameraShadowCenter,
     getShadowBasis,
+    getShadowOutlineCorners,
+    isBoxInShadowVolume,
     getShadowNormalBias,
     getShadowRadius,
     isVec3,
@@ -27,11 +32,12 @@ import {
     normalizeShadowSoftness,
     snapToShadowPixels,
 } from "./sunShadow";
-import type { ShadowFollowMode, Vec3 } from "./sunShadow";
+import type { ShadowBasis, ShadowFollowMode, Vec3 } from "./sunShadow";
 import { ENTITY_TYPES } from "../entities/constants";
 import { generateRandomName } from "../lib/uuid";
 import { ORIGIN } from "../lib/constants";
 import { Object3D } from "three";
+import type { Box3 } from "three";
 
 const DEFAULT_NEAR = 0.1;
 const DEFAULT_FAR = 100;
@@ -42,6 +48,7 @@ const DEFAULT_INTENSITY = 0.5;
 const DEFAULT_MAP_SIZE = 512;
 const DEFAULT_BIAS = -0.0001;
 const WHITE = 0xffffff;
+const OUTLINE_COLOR = 0xffd54a;
 
 export interface SunLightOptions extends LightOptions {
     near?: number;
@@ -91,6 +98,8 @@ export default class SunLight extends Light {
     declare shadowArea: number | undefined;
     declare shadowSoftness: number | undefined;
     declare lastShadowCenter: Vec3 | null;
+    declare shadowOutlineVisible: boolean;
+    declare shadowOutline: LineLoop | undefined;
 
     constructor(options: SunLightOptions = {}) {
         const {
@@ -106,6 +115,8 @@ export default class SunLight extends Light {
         this.shadowArea = undefined;
         this.shadowSoftness = undefined;
         this.lastShadowCenter = null;
+        this.shadowOutlineVisible = false;
+        this.shadowOutline = undefined;
         this.target = ORIGIN;
 
         this.setLight({ color, intensity });
@@ -323,36 +334,55 @@ export default class SunLight extends Light {
         return null;
     }
 
+    // Where the square sits: its centre, the shadow camera's position and the orientation.
+    // `followed` is false when three's own square is in use, centred on the light's position.
+    getShadowFrame(): { center: Vec3; origin: Vec3; basis: ShadowBasis; followed: boolean } {
+        const body: any = this.getBody();
+        const lightPosition = new Vector3().setFromMatrixPosition(body.matrixWorld);
+        const targetPosition = new Vector3().setFromMatrixPosition(body.target.matrixWorld);
+        const basis = getShadowBasis({
+            x: lightPosition.x - targetPosition.x,
+            y: lightPosition.y - targetPosition.y,
+            z: lightPosition.z - targetPosition.z,
+        });
+        const center = this.getShadowCenter();
+
+        if (!center) {
+            const { x, y, z } = lightPosition;
+            return { center: { x, y, z }, origin: { x, y, z }, basis, followed: false };
+        }
+
+        const pixel = (this.getShadowHalfSize() * 2) / body.shadow.mapSize.x;
+        const snapped = snapToShadowPixels(center, basis, pixel);
+        const reach = body.shadow.camera.far / 2;
+
+        return {
+            center: snapped,
+            origin: {
+                x: snapped.x + basis.back.x * reach,
+                y: snapped.y + basis.back.y * reach,
+                z: snapped.z + basis.back.z * reach,
+            },
+            basis,
+            followed: true,
+        };
+    }
+
     // Same steps as three's LightShadow.updateMatrices, with the square moved to the centre
     // and the orientation worked out from the unshifted light-to-target direction.
     updateShadowMatrices(light: any): void {
         const shadow: any = this.getBody().shadow;
-        const center = this.getShadowCenter();
+        const { origin, basis, followed } = this.getShadowFrame();
 
-        if (!center) {
+        if (!followed) {
             // three's own: the prototype's method, not this instance override
             Object.getPrototypeOf(shadow).updateMatrices.call(shadow, light);
             return;
         }
 
         const shadowCamera = shadow.camera;
-        const lightPosition = new Vector3().setFromMatrixPosition(light.matrixWorld);
-        const targetPosition = new Vector3().setFromMatrixPosition(light.target.matrixWorld);
-        const basis = getShadowBasis({
-            x: lightPosition.x - targetPosition.x,
-            y: lightPosition.y - targetPosition.y,
-            z: lightPosition.z - targetPosition.z,
-        });
 
-        const pixel = (this.getShadowHalfSize() * 2) / shadow.mapSize.x;
-        const snapped = snapToShadowPixels(center, basis, pixel);
-        const reach = shadowCamera.far / 2;
-
-        shadowCamera.position.set(
-            snapped.x + basis.back.x * reach,
-            snapped.y + basis.back.y * reach,
-            snapped.z + basis.back.z * reach,
-        );
+        shadowCamera.position.set(origin.x, origin.y, origin.z);
         shadowCamera.quaternion.setFromRotationMatrix(
             new Matrix4().makeBasis(
                 new Vector3(basis.right.x, basis.right.y, basis.right.z),
@@ -456,6 +486,86 @@ export default class SunLight extends Light {
         return this.target;
     }
 
+    // Four corners, drawn as a closed line; the corners are rewritten in place by updateShadowOutline.
+    createShadowOutline(): LineLoop {
+        const geometry = new BufferGeometry();
+        geometry.setAttribute("position", new BufferAttribute(new Float32Array(12), 3));
+
+        const outline = new LineLoop(geometry, new LineBasicMaterial({ color: OUTLINE_COLOR }));
+        outline.name = "sunshadowoutline";
+        outline.visible = false;
+        // The corners move every frame, so the bounds from the first ones would be wrong
+        outline.frustumCulled = false;
+        this.shadowOutline = outline;
+
+        return outline;
+    }
+
+    setShadowOutlineVisible(visible: boolean): void {
+        this.shadowOutlineVisible = !!visible;
+        this.updateShadowOutline();
+    }
+
+    isShadowOutlineVisible(): boolean {
+        return this.shadowOutlineVisible;
+    }
+
+    // Shown only while asked for and while the sun casts shadows; the corners follow the square.
+    updateShadowOutline(): void {
+        const outline = this.shadowOutline;
+        if (!outline) return;
+
+        const show = this.shadowOutlineVisible && !!this.getBody().castShadow;
+        outline.visible = show;
+        if (!show) return;
+
+        const { center, basis } = this.getShadowFrameNow();
+        const corners = getShadowOutlineCorners(center, basis, this.getShadowHalfSize());
+        const position = outline.geometry.getAttribute("position") as BufferAttribute;
+        corners.forEach(({ x, y, z }, i) => position.setXYZ(i, x, y, z));
+        position.needsUpdate = true;
+    }
+
+    // The frame with the light and its target brought up to date, for use between draws.
+    getShadowFrameNow(): ReturnType<SunLight["getShadowFrame"]> {
+        const body: any = this.getBody();
+        body.updateWorldMatrix(true, false);
+        body.target.updateWorldMatrix(true, false);
+
+        return this.getShadowFrame();
+    }
+
+    /**
+     * False only when the box is entirely outside the volume the sun's shadows cover: the square,
+     * between near and far. A box outside only across a corner of the volume still counts as inside.
+     */
+    isInShadowArea(box: Box3): boolean {
+        const { origin, basis } = this.getShadowFrameNow();
+        const { near, far } = this.getBody().shadow.camera;
+
+        return isBoxInShadowVolume(box.min, box.max, {
+            origin,
+            basis,
+            halfSize: this.getShadowHalfSize(),
+            near,
+            far,
+        });
+    }
+
+    dispose(): void {
+        const outline = this.shadowOutline;
+
+        if (outline) {
+            Scene.remove(outline);
+            outline.geometry.dispose();
+            (outline.material as LineBasicMaterial).dispose();
+            this.shadowOutline = undefined;
+            this.shadowHelper = undefined;
+        }
+
+        super.dispose();
+    }
+
     addHelpers({
         holderName = "sunlightholder",
         holderSize = 0.05,
@@ -463,7 +573,7 @@ export default class SunLight extends Light {
         targetHolderSize = 0.05,
     }: LightHelpersOptions = {}): void {
         this.helper = new DirectionalLightHelper(this.getBody(), 5);
-        this.shadowHelper = new CameraHelper(this.getBody().shadow.camera);
+        this.shadowHelper = this.createShadowOutline();
 
         // Set to layer 1 ONLY so mirrors don't render light helpers
         // Disable depth test so helpers always render on top of sky/water
@@ -491,6 +601,7 @@ export default class SunLight extends Light {
 
         Scene.add(this.helper, null, false);
         Scene.add(this.shadowHelper, null, false);
+        this.updateShadowOutline();
 
         this.addHolder(holderName, holderSize);
         this.addTargetHolder(targetHolderName, targetHolderSize);
@@ -502,7 +613,7 @@ export default class SunLight extends Light {
         super.update(dt);
         if (this.usingHelper()) {
             this.helper.update();
-            this.shadowHelper.update();
+            this.updateShadowOutline();
         }
 
         if (this.hasHolder()) {

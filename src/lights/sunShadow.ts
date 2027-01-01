@@ -89,3 +89,77 @@ export const getCameraShadowCenter = (position: Vec3, forward: Vec3, area: numbe
 
 export const isVec3 = (v: any): v is Vec3 =>
     !!v && Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.z);
+
+// Below this |y| of the ray direction a horizontal projection stretches without end.
+const MIN_RAY_SLOPE = 0.2;
+
+const along = (origin: Vec3, axis: Vec3, amount: number): Vec3 => ({
+    x: origin.x + axis.x * amount,
+    y: origin.y + axis.y * amount,
+    z: origin.z + axis.z * amount,
+});
+
+/**
+ * Corners of the covered square, in order around it. The square through `center` (facing the sun)
+ * is slid along the sun's rays onto the horizontal plane through `center`. A sun too close to the
+ * horizon (|y| of its direction under 0.2) has no usable ground footprint, so the square facing the
+ * sun is returned as it is.
+ */
+export const getShadowOutlineCorners = (
+    center: Vec3,
+    basis: ShadowBasis,
+    halfSize: number,
+): Vec3[] => {
+    const { right, up, back } = basis;
+    const flat = Math.abs(back.y) < MIN_RAY_SLOPE;
+
+    return [
+        [-1, -1],
+        [1, -1],
+        [1, 1],
+        [-1, 1],
+    ].map(([r, u]) => {
+        const corner = along(along(center, right, r * halfSize), up, u * halfSize);
+        // Rays run along back: corner + t * back reaches the plane y = center.y at t = -offset / back.y
+        return flat ? corner : along(corner, back, (center.y - corner.y) / back.y);
+    });
+};
+
+export type ShadowVolume = {
+    // The shadow camera's position
+    origin: Vec3;
+    basis: ShadowBasis;
+    halfSize: number;
+    near: number;
+    far: number;
+};
+
+/**
+ * False only when the box (min, max) is entirely outside the covered volume: the square across
+ * the sun's rays, between near and far in front of the shadow camera. The test runs on the box's
+ * bounds in the shadow camera's axes, so a box that is outside only across a corner counts as inside.
+ */
+export const isBoxInShadowVolume = (min: Vec3, max: Vec3, volume: ShadowVolume): boolean => {
+    const { origin, basis, halfSize, near, far } = volume;
+    const axes = [
+        { axis: basis.right, low: -halfSize, high: halfSize },
+        { axis: basis.up, low: -halfSize, high: halfSize },
+        // The camera looks along -back
+        { axis: basis.back, low: -far, high: -near },
+    ];
+
+    return axes.every(({ axis, low, high }) => {
+        let lo = Infinity;
+        let hi = -Infinity;
+        for (const x of [min.x, max.x]) {
+            for (const y of [min.y, max.y]) {
+                for (const z of [min.z, max.z]) {
+                    const d = dot({ x: x - origin.x, y: y - origin.y, z: z - origin.z }, axis);
+                    lo = Math.min(lo, d);
+                    hi = Math.max(hi, d);
+                }
+            }
+        }
+        return hi >= low && lo <= high;
+    });
+};
