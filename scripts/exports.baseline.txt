@@ -31,6 +31,7 @@ FOLLOW_DEFAULTS
 FOLLOW_LIMITS
 Features
 Fire
+Fonts
 Fountain
 GameRunner
 Grid

@@ -2,6 +2,8 @@ export const HUD_CLASS = "mage-hud";
 export const HUD_HIDDEN_CLASS = "mage-hud-hidden";
 export const HUD_HOLD_CLASS = "mage-hud-hold";
 export const HUD_PRESSED_CLASS = "mage-hud-pressed";
+export const HUD_FONT_CLASS = "mage-hud-font";
+export const HUD_FONT_VARIABLE = "--mage-hud-font";
 const STYLE_ID = "mage-hud-styles";
 
 const CSS = `
@@ -20,6 +22,12 @@ const CSS = `
     font: 14px/1.2 sans-serif;
     white-space: nowrap;
     pointer-events: none;
+}
+.${HUD_FONT_CLASS},
+.${HUD_FONT_CLASS} button,
+.${HUD_FONT_CLASS} input,
+.${HUD_FONT_CLASS} .mage-label {
+    font-family: var(${HUD_FONT_VARIABLE});
 }
 .${HUD_HIDDEN_CLASS} {
     opacity: 0.4;
