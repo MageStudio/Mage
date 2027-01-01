@@ -73,7 +73,13 @@ a single ES module.
   `updateMatrices` runs. Only a followed sun gets an instance `shadow.updateMatrices` override, so the
   square is worked out when three draws the shadow map and never moves the light, its target or its
   intensity. `Lights.setShadowFocus(getter | null)` (never saved, cleared by `Lights.dispose()`)
-  replaces the camera-mode centre.
+  replaces the camera-mode centre. `addHelpers` draws the covered square as an outline (`shadowHelper`,
+  a `LineLoop` whose four corners are rewritten in place by `update`), hidden until
+  `setShadowOutlineVisible(true)` and never drawn while Cast Shadow is off. Its corners are the square
+  slid along the sun's rays onto the horizontal plane through its centre (the square facing the sun when
+  the direction's |y| < 0.2). `getShadowFrame` (centre, shadow camera position, basis) is shared by the
+  outline, `updateShadowMatrices` and `isInShadowArea(box)`, which is false only for a box wholly outside
+  the square, near and far. `dispose` removes the outline and frees its geometry and material.
 - `src/audio/`: `Audio.ts` owns the AudioContext, the master gain (default 1), the buffer map and
   `setEditMode` (no sound starts while on). `sound.ts` (with `ambientSound.ts` and
   `directionalSound.ts`) plays through "voices": one source node and gain per playing copy

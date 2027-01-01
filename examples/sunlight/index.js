@@ -104,6 +104,9 @@ export default class Intro extends Level {
         const sunlight = new SunLight({ color: PALETTES.FRENCH.FLAT_FLESH, intensity: 1 });
         sunlight.addHelpers();
         sunlight.setPosition({ y: 20 });
+        // Draw the square the sun's shadows cover; try sunlight.setShadowArea(30) or
+        // sunlight.setShadowFollow("camera") from the console and watch the outline follow.
+        sunlight.setShadowOutlineVisible(true);
 
         const lamp = Models.get("lamp");
         lamp.setPosition({ z: 0.7 });
