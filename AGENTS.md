@@ -46,7 +46,7 @@ CI (`.github/workflows/test.yml`) runs on the Node version in `.nvmrc`: `npm ci`
 - Singletons are exported as default instances (for example `Scene`, `Physics`, `GameRunner`,
   `Router`, `Config`); classes use `export class` alongside.
 - Public API is whatever `src/index.ts` exports. Add new public symbols there.
-- Modules in `src/`: audio, controls, core, entities, fx, images, lib, lights, loaders,
+- Modules in `src/`: analytics, audio, controls, core, entities, fx, images, lib, lights, loaders,
   materials, models, physics (with `worker/`), router, runner, scripts, state, ui,
   video, plus `env.js`.
 - `examples/` holds small runnable demos, one folder each, served by `npm run dev` / `npm start`

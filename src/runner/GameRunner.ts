@@ -11,6 +11,7 @@ import Universe from "../core/universe";
 import { pauseAllTweens, resumeAllTweens, clearAllTweens } from "../lib/easing";
 import { requestLoadingScreen, removeLoadingScreen } from "../ui";
 import State from "../state";
+import Analytics from "../analytics";
 
 // Options passed to GameRunner.start; the level receives them (plus `path`) as its props.
 export interface GameRunnerStartOptions {
@@ -121,6 +122,7 @@ export class GameRunner {
         const level = this.getCurrentLevel();
 
         this.paused = true;
+        Analytics._setPaused(true);
         level.__setPaused(true);
         Physics.pause();
         pauseAllTweens();
@@ -146,6 +148,7 @@ export class GameRunner {
         const level = this.getCurrentLevel();
 
         this.paused = false;
+        Analytics._setPaused(false);
         level.__setPaused(false);
         Physics.resume();
         resumeAllTweens();
@@ -189,6 +192,8 @@ export class GameRunner {
 
                 try {
                     requestLoadingScreen();
+                    // Sent while the level is still running, so its play time is counted.
+                    Analytics._levelRestarted();
                     // Level.dispose() disables Input and drops its devices; put them
                     // back before the new level's scripts run.
                     const inputWasEnabled = Input.isEnabled();
@@ -218,6 +223,7 @@ export class GameRunner {
             this.resumeAudioIfSuspended();
             Input.setPaused(false);
             this.paused = false;
+            Analytics._setPaused(false);
         }
         clearAllTweens();
         this.levelReady = false;
@@ -237,10 +243,16 @@ export class GameRunner {
             }
 
             if (this.running) {
+                // Before the new level exists, so its onCreate tracks carry the new path.
+                // A level that never got ready was never started, so it isn't left.
+                if (this.levelReady) {
+                    Analytics._levelLeft(path);
+                }
                 this.disposeCurrentLevel();
             }
 
             this.setCurrentPath(path);
+            Analytics._setPath(path);
             this.currentOptions = options;
             this.setCurrentLevel(this.createNewLevel(path, options));
             // Trigger events that arrive before onStart() wait for it: scripts add their
@@ -267,6 +279,7 @@ export class GameRunner {
                         Importer.importLevelSnapshot(levelData)
                             .then(() => {
                                 this.levelReady = true;
+                                Analytics._levelReady(path);
                                 try {
                                     if (typeof this.getCurrentLevel().onStart === "function") {
                                         this.getCurrentLevel().onStart();

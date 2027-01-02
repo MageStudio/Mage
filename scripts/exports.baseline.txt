@@ -87,6 +87,7 @@ UI
 Universe
 Vector3
 Water
+analytics
 author
 constants
 createElement

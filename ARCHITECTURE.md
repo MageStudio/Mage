@@ -40,6 +40,14 @@ a single ES module.
   `{ game, level }` tree, subscriptions, `batch`, `hydrate`, restore and autosave), `paths.ts` and
   `validate.ts` (path parsing, JSON-safe check and freeze), `history.ts` (undo/redo of roots) and
   `saves.ts` (save slots over a storage adapter, `localStorage` by default).
+- `src/analytics/index.ts`: the public `analytics` export (`mage.analytics`). `track(name, properties)` checks
+  names (1 to 50 characters, not starting `mage.`) and properties (at most 10; finite numbers, text cut to 100,
+  yes/no; one console warning in total for dropped values) and never throws. `setReceiver(fn | null)` is how the
+  page running the game takes events (`{ name, properties, time, path }`); with none, nothing is sent or logged
+  and the first 100 events are held for the next receiver. `GameRunner` calls its `_level*` hooks
+  (`level_started`, `level_restarted`, `level_left`, with play seconds that leave out pause and hidden-tab time);
+  analytics never imports `GameRunner`. `level_left` goes out before the new level is created, so `track` calls in
+  its `onCreate` carry the new path.
 - `src/ui/`: inferno-based UI components, such as the loading screen and labels. `UI.isLoadingScreenVisible()` reports whether the loading screen is requested.
 - `src/ui/hud/`: the public `UI` export, a DOM HUD layer (`.mage-hud` root inside
   `Config.container()`) of button, label and input widgets driven through `HudElement` handles
