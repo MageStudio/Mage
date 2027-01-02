@@ -56,6 +56,8 @@ import Config from "./core/config";
 import GameRunner from "./runner/GameRunner";
 import Router from "./router/Router";
 import State from "./state";
+import Analytics from "./analytics";
+export type { AnalyticsEvent, AnalyticsProperties, AnalyticsReceiver } from "./analytics";
 import Scene from "./core/Scene";
 import Instancing from "./core/Instancing";
 import { Importer } from "./core/Importer";
@@ -149,6 +151,7 @@ export {
     Features,
     Config,
     State as state,
+    Analytics as analytics,
     Scene,
     Instancing,
     Universe,
